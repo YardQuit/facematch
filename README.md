@@ -27,8 +27,8 @@ and `SHA256SUMS`. It runs on x86-64 Linux with glibc 2.39 or later, installs
 nothing and never goes on the internet.
 
 ```sh
-curl -LO https://github.com/YardQuit/facematch/releases/download/1.0.0/facematch-x86_64.AppImage
-curl -LO https://github.com/YardQuit/facematch/releases/download/1.0.0/SHA256SUMS
+curl -LO https://github.com/YardQuit/facematch/releases/download/1.1.0/facematch-x86_64.AppImage
+curl -LO https://github.com/YardQuit/facematch/releases/download/1.1.0/SHA256SUMS
 sha256sum -c SHA256SUMS
 chmod +x facematch-x86_64.AppImage
 mkdir -p ~/Applications && mv facematch-x86_64.AppImage ~/Applications/
@@ -74,16 +74,24 @@ for a face to count; `--models` names another folder of the models and
 ```
 
 makes `build/facematch-x86_64.AppImage` in an Ubuntu 24.04 podman container:
-a relocatable Python (python-build-standalone 3.12), numpy 1.26, ONNX Runtime,
-OpenCV and InsightFace 0.7.3 (its C parts compiled there against that numpy),
-the two models with their licences, `facematch.py` and `calibration.json`.
+a relocatable Python (python-build-standalone 3.14), numpy 2.5, ONNX Runtime
+1.31, OpenCV 4.14 and InsightFace 0.7.3 (its C parts compiled there against
+that numpy), the two models with their licences, `facematch.py` and
+`calibration.json`.
 Every download is pinned: files by their SHA-256, the models by the commit of
 their repository too, and the Python packages by the hashes in
 `requirements.txt`. Downloads are kept in `build/cache/`. The AppImage sets
 `NO_ALBUMENTATIONS_UPDATE=1`, so that a library InsightFace loads never looks
 for updates on the internet.
 
-A release is made by pushing a version tag (`1.0.0`): the workflow builds the
+`requirements.txt` holds one hash for each package: that of the file pip
+chooses in the container. To remake it, install the pins of the engine
+(numpy, ONNX Runtime, OpenCV, InsightFace with `--no-build-isolation`) into
+the container's Python, take `pip freeze --all` without pip, `pip download
+--no-deps` those versions and write each with its file's SHA-256, checked
+against the digest PyPI shows for that file.
+
+A release is made by pushing a version tag (`1.1.0`): the workflow builds the
 AppImage from that tag, runs it, and publishes it with its `SHA256SUMS`.
 
 ## Calibrating
@@ -108,7 +116,8 @@ more.
 
 The calibration of 2026-10-11 on LFW: 98.8% of pairs right at 50% on folds
 the curve never saw (±0.3%), Brier score 0.010; see `calibration.json` for the
-bands.
+bands. Engine 1.1.0 keeps that curve: on the same photos its similarities are
+within 0.0005 of 1.0.0's (see `CHANGELOG.md`).
 
 ## Licence
 

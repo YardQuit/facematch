@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+The stack under the engine moved to current versions: Python 3.12.7 to
+3.14.10, numpy 1.26.4 (no longer supported) to 2.5.4, ONNX Runtime 1.19.2
+to 1.31.1, OpenCV 4.10 to 4.14 and Pillow 12.3 to 13.0, with the packages
+they need; coloredlogs, humanfriendly, sympy and mpmath are no longer in it.
+Pillow 13.0 fixes 41 advisories, among them overflows in decoders of photo
+formats that the engine opens. InsightFace stays 0.7.3.
+
+The calibration of 2026-10-11 still holds. On 54 test photos the faces and
+landmarks found are the same, every similarity is within 0.0005 of 1.0.0's
+and every probability within 0.2 points; rankings change only between
+photos less than 0.0003 apart. The small change comes from the face
+alignment, where numpy 2 rounds in another order; ONNX Runtime gives the
+same embeddings for the same aligned face.
+
 ## 1.0.0
 
 First release as a project of its own; before, it was the engine in the

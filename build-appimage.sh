@@ -26,8 +26,8 @@ mkdir -p "$cache/models"
 image=docker.io/library/ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
 container="facematch-build-$(sha256sum "$here/requirements.txt" | cut -c1-12)"
 
-python_url=https://github.com/astral-sh/python-build-standalone/releases/download/20241016/cpython-3.12.7+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz
-python_sha256=43576f7db1033dd57b900307f09c2e86f371152ac8a2607133afa51cbfc36064
+python_url=https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.14.10+20261026-x86_64-unknown-linux-gnu-install_only.tar.gz
+python_sha256=1b38024924eb7f4cf0cab45d7b871d1f1991354190fccd2625ac7529a43786e2
 yunet_commit=48b10fa505aeb51fbd127fc60a5c660040e823b7
 yunet_url=https://github.com/opencv/opencv_zoo/raw/$yunet_commit/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
 yunet_sha256=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
