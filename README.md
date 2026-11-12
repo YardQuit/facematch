@@ -105,9 +105,16 @@ probabilities hold in bands.
 
 ```sh
 ./build-appimage.sh --env          # the container's Python, with the models
-# LFW's photos (lfw.tgz) and pairs.txt, unpacked somewhere, copied into the container, then:
-python3 calibrate.py --lfw lfw --pairs pairs.txt --models models --out calibration.json
+# lfw.tgz and pairs.txt (see below), copied into the container, then:
+python3 calibrate.py --lfw lfw.tgz --pairs pairs.txt --models models --out calibration.json
 ```
+
+LFW's own site is gone; scikit-learn keeps copies on figshare
+(`https://ndownloader.figshare.com/files/5976018` for `lfw.tgz`,
+`.../5976006` for `pairs.txt`). `calibrate.py` checks both against the
+SHA-256 sums it pins and stops on any other file; the archive is unpacked
+into a temporary folder for the run. The pinned files have the MD5 sums
+torchvision recorded from the original site.
 
 The pairs are half the same person, so the probabilities are at **even prior
 odds**: they say how the photos change the odds, starting from 50%. LFW is

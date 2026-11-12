@@ -12,18 +12,55 @@ report says how well the probabilities hold on photos the curve never saw;
 then the curve fitted on all 6000 is written as calibration.json. The pairs
 are half the same person, so the probabilities are at even odds.
 
-Usage: calibrate.py --lfw DIR --pairs pairs.txt --models DIR --out calibration.json
+LFW's archive and pairs.txt are checked against the SHA-256 sums in PINNED
+before anything is read, and the archive is unpacked into a temporary folder
+that goes when the run ends.
+
+Usage: calibrate.py --lfw lfw.tgz --pairs pairs.txt --models DIR --out calibration.json
 """
 
 import argparse
+import hashlib
 import json
-import math
 import sys
+import tarfile
+import tempfile
 from datetime import date
 
 import numpy as np
 
 import facematch
+
+# SHA-256 of LFW's lfw.tgz and pairs.txt, as scikit-learn pins them for the
+# figshare copies (ndownloader.figshare.com/files/5976018 and 5976006); the
+# original site, vis-www.cs.umass.edu/lfw/, is gone.
+PINNED = {"lfw.tgz": "055f7d9c632d7370e6fb4afc7468d40f970c34a80d4c6f50ffec63f5a8d536c0",
+          "pairs.txt": "ea42330c62c92989f9d7c03237ed5d591365e89b3e649747777b70e692dc1592"}
+
+
+def sha256(path):
+    """The SHA-256 of the file at PATH, as hexadecimal digits."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def check_pinned(path, name):
+    """Stop with a message unless the file at PATH has the SHA-256 that PINNED
+    gives for NAME."""
+    found = sha256(path)
+    if found != PINNED[name]:
+        sys.exit(f"calibrate.py: {path} is not LFW's {name}: SHA-256 {found}, expected {PINNED[name]}")
+
+
+def unpack_photos(archive, folder):
+    """Unpack LFW's ARCHIVE into FOLDER and return the folder of its photos,
+    one folder a person. Only plain files and folders are taken."""
+    with tarfile.open(archive, "r:gz") as tar:
+        tar.extractall(folder, filter="data")
+    return f"{folder}/lfw"
 
 
 def read_pairs(path):
@@ -70,24 +107,34 @@ def scores(slope, intercept, x, y):
 
 
 def main():
-    """Fit the curve on the LFW pairs named on the command line, report how it
-    held on each fold, and write it as calibration.json."""
+    """Check LFW's archive and pairs.txt named on the command line, fit the
+    curve on the pairs, report how it held on each fold, and write it as
+    calibration.json."""
     parser = argparse.ArgumentParser(prog="calibrate.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--lfw", required=True, help="the folder of LFW's photos, one folder a person")
+    parser.add_argument("--lfw", required=True, help="LFW's archive of photos, lfw.tgz")
     parser.add_argument("--pairs", required=True, help="LFW's pairs.txt")
     parser.add_argument("--models", required=True, help="the folder of the engine's models")
     parser.add_argument("--out", required=True, help="where the fitted curve is written, calibration.json")
     args = parser.parse_args()
-    faces = facematch.Faces(args.models, 0.7)
-    folds = read_pairs(args.pairs)
+    check_pinned(args.lfw, "lfw.tgz")
+    check_pinned(args.pairs, "pairs.txt")
+    with tempfile.TemporaryDirectory(prefix="calibrate-") as folder:
+        return calibrate(unpack_photos(args.lfw, folder), args.pairs, args.models, args.out)
+
+
+def calibrate(photos, pairs, models, out):
+    """Fit the curve on the LFW PAIRS (pairs.txt) over the folder PHOTOS with
+    the engine's MODELS, report how it held on each fold, and write it to OUT."""
+    faces = facematch.Faces(models, 0.7)
+    folds = read_pairs(pairs)
     cache = {}
 
     def embedding(photo):
         """The main face's embedding in PHOTO, as the engine takes a master's,
         or None when none is found."""
         if photo not in cache:
-            found = faces.embeddings(photo_path(args.lfw, *photo))
+            found = faces.embeddings(photo_path(photos, *photo))
             cache[photo] = facematch.main_face(found) if found else None
         return cache[photo]
 
@@ -126,7 +173,7 @@ def main():
                            "accuracy": round(float(accuracy), 4), "accuracy_spread": round(float(spread), 4)},
               "similarity_at_even_chance": round(-intercept / slope, 4),
               "bands": bands}
-    with open(args.out, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
     return 0

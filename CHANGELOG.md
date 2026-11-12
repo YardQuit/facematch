@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+`calibrate.py` pins LFW: it takes the archive `lfw.tgz` in place of an
+unpacked folder, checks it and `pairs.txt` against SHA-256 sums before
+reading anything, and unpacks the photos into a temporary folder. LFW's
+site is gone; the README names the figshare copies.
+
 ## 1.1.0
 
 The stack under the engine moved to current versions: Python 3.12.7 to
