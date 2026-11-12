@@ -7,6 +7,12 @@ unpacked folder, checks it and `pairs.txt` against SHA-256 sums before
 reading anything, and unpacks the photos into a temporary folder. LFW's
 site is gone; the README names the figshare copies.
 
+Both engines were calibrated again on the pinned files. 1.0.0 gives the
+shipped curve and scores to the last digit, so the files are the ones the
+calibration of 2026-10-11 used. 1.1.0 is as accurate: 98.83% right at 50%
+on held-out folds, log loss 0.0454, Brier score 0.0098, the same pairs in
+each band, the curve's slope 0.0004 lower. `calibration.json` stays.
+
 ## 1.1.0
 
 The stack under the engine moved to current versions: Python 3.12.7 to

@@ -124,7 +124,10 @@ more.
 The calibration of 2026-10-11 on LFW: 98.8% of pairs right at 50% on folds
 the curve never saw (±0.3%), Brier score 0.010; see `calibration.json` for the
 bands. Engine 1.1.0 keeps that curve: on the same photos its similarities are
-within 0.0005 of 1.0.0's (see `CHANGELOG.md`).
+within 0.0005 of 1.0.0's (see `CHANGELOG.md`). Run again on 2026-11-12 with
+the pinned LFW files, 1.0.0 gives the curve and scores above to the last
+digit, and 1.1.0 the same held-out scores and bands with a slope 0.0004
+lower.
 
 ## Licence
 
