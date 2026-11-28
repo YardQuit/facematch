@@ -27,8 +27,8 @@ and `SHA256SUMS`. It runs on x86-64 Linux with glibc 2.39 or later, installs
 nothing and never goes on the internet.
 
 ```sh
-curl -LO https://github.com/YardQuit/facematch/releases/download/1.1.0/facematch-x86_64.AppImage
-curl -LO https://github.com/YardQuit/facematch/releases/download/1.1.0/SHA256SUMS
+curl -LO https://github.com/YardQuit/facematch/releases/download/1.2.0/facematch-x86_64.AppImage
+curl -LO https://github.com/YardQuit/facematch/releases/download/1.2.0/SHA256SUMS
 sha256sum -c SHA256SUMS
 chmod +x facematch-x86_64.AppImage
 mkdir -p ~/Applications && mv facematch-x86_64.AppImage ~/Applications/
@@ -104,7 +104,7 @@ the container's Python, take `pip freeze --all` without pip, `pip download
 --no-deps` those versions and write each with its file's SHA-256, checked
 against the digest PyPI shows for that file.
 
-A release is made by pushing a version tag (`1.1.0`): the workflow runs the
+A release is made by pushing a version tag (`1.2.0`): the workflow runs the
 tests, builds the AppImage from that tag, runs it, and publishes it with its
 `SHA256SUMS`.
 

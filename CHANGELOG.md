@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 The probability counts the faces in a candidate photo and the masters in
 the template, so the numbers change for crowd photos and several masters
-(the next release is 1.2.0). The curve was fitted for one face against one
+(hence 1.2.0). The curve was fitted for one face against one
 face. The likeliest of many strangers is more alike than one stranger, so
 crowd photos were given too high a probability: a similarity of 0.35 was
 96.7% in a photo of 30 faces and is now 50.4%. A template averaged from
