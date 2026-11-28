@@ -61,6 +61,11 @@ fetch "$appimagetool_url" "$cache/appimagetool-x86_64.AppImage" "$appimagetool_s
 fetch "$runtime_url" "$cache/runtime-x86_64" "$runtime_sha256"
 chmod +x "$cache/appimagetool-x86_64.AppImage"
 
+# a container made before the project moved holds a cache folder that is gone: made again
+if podman container exists "$container"; then
+  mounted=$(podman inspect -f '{{range .Mounts}}{{if eq .Destination "/cache"}}{{.Source}}{{end}}{{end}}' "$container")
+  [ "$(readlink -f "$mounted")" = "$(readlink -f "$cache")" ] || podman rm -f "$container" >/dev/null
+fi
 if ! podman container exists "$container"; then
   podman run -d --name "$container" -v "$cache:/cache:z" "$image" sleep infinity >/dev/null
   podman exec "$container" sh -c 'DEBIAN_FRONTEND=noninteractive apt-get update -qq &&
