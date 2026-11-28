@@ -91,8 +91,21 @@ the container's Python, take `pip freeze --all` without pip, `pip download
 --no-deps` those versions and write each with its file's SHA-256, checked
 against the digest PyPI shows for that file.
 
-A release is made by pushing a version tag (`1.1.0`): the workflow builds the
-AppImage from that tag, runs it, and publishes it with its `SHA256SUMS`.
+A release is made by pushing a version tag (`1.1.0`): the workflow runs the
+tests, builds the AppImage from that tag, runs it, and publishes it with its
+`SHA256SUMS`.
+
+## Testing
+
+```sh
+./build-appimage.sh --test
+FACEMATCH_LFW=lfw.tgz ./build-appimage.sh --test
+```
+
+runs the tests in `tests/` with the container's Python and the models, the
+same as the AppImage's. The second form also gives it the pinned `lfw.tgz`
+(see Calibrating), from which a few photos are compared as faces; without it
+those tests are skipped. The tests read only files they make themselves.
 
 ## Calibrating
 

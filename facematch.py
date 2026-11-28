@@ -220,8 +220,8 @@ def text_report(report):
     return "\n".join(lines)
 
 
-def main():
-    """Compare the photos named on the command line and print the report."""
+def command_line():
+    """The parser of facematch's command line, its options the public surface."""
     parser = argparse.ArgumentParser(prog="facematch", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--master", action="append", required=True, metavar="PHOTO",
@@ -232,7 +232,14 @@ def main():
     parser.add_argument("--models", help="the folder of the models and calibration.json")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--version", action="version", version=f"facematch {VERSION}")
-    args = parser.parse_args()
+    return parser
+
+
+def main(argv=None):
+    """Compare the photos named on the command line ARGV (sys.argv's when None)
+    and print the report; the exit status."""
+    parser = command_line()
+    args = parser.parse_args(argv)
     if not 0 < args.detection_confidence <= 1:
         parser.error("--detection-confidence must be above 0 and at most 1")
     folder = models_folder(args.models)

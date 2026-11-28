@@ -13,6 +13,13 @@ calibration of 2026-10-11 used. 1.1.0 is as accurate: 98.83% right at 50%
 on held-out folds, log loss 0.0454, Brier score 0.0098, the same pairs in
 each band, the curve's slope 0.0004 lower. `calibration.json` stays.
 
+Tests, run in the build container by `./build-appimage.sh --test` and by the
+release workflow before it builds. They pin the command-line options and the
+text and JSON reports, which the Tuatara package relies on.
+
+`build-appimage.sh` makes its container again when the one it finds was
+made for the project in another folder, which could no longer start.
+
 ## 1.1.0
 
 The stack under the engine moved to current versions: Python 3.12.7 to

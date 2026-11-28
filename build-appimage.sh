@@ -18,6 +18,9 @@
 # Usage: ./build-appimage.sh          the AppImage (calibration.json must exist)
 #        ./build-appimage.sh --env    only the container's Python with its
 #                                     packages and the models, for calibrate.py
+#        ./build-appimage.sh --test   the tests (tests/) run by that Python; with
+#                                     FACEMATCH_LFW naming the pinned lfw.tgz,
+#                                     also those comparing real faces
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 build="$here/build"
@@ -95,6 +98,26 @@ podman exec "$container" bash -c '
   $py -m pip check >/dev/null
   $py -c "import insightface, onnxruntime, cv2, numpy"'
 [ "${1:-}" = --env ] && { echo "the engine Python is ready in the container $container, at /opt/AppDir/usr/python"; exit 0; }
+
+if [ "${1:-}" = --test ]; then
+  # copied in afresh, as the build does; the models linked from the cache beside calibration.json
+  podman exec "$container" rm -rf /engine-test
+  podman exec "$container" mkdir -p /engine-test/models
+  podman cp "$here/facematch.py" "$container:/engine-test/facematch.py"
+  podman cp "$here/calibrate.py" "$container:/engine-test/calibrate.py"
+  podman cp "$here/tests" "$container:/engine-test/tests"
+  podman cp "$here/calibration.json" "$container:/engine-test/models/calibration.json"
+  podman exec "$container" sh -c 'ln -s /cache/models/*.onnx /engine-test/models/'
+  lfw=
+  if [ -n "${FACEMATCH_LFW:-}" ]; then
+    podman cp "$FACEMATCH_LFW" "$container:/engine-test/lfw.tgz"
+    lfw=/engine-test/lfw.tgz
+  fi
+  podman exec -w /engine-test -e NO_ALBUMENTATIONS_UPDATE=1 -e FACEMATCH_MODELS=/engine-test/models \
+    -e FACEMATCH_LFW="$lfw" "$container" \
+    /opt/AppDir/usr/python/bin/python3 -I -W ignore::FutureWarning -m unittest discover -s tests -t . -v
+  exit
+fi
 
 [ -s "$here/calibration.json" ] || { echo "no calibration.json: run calibrate.py first (see README.md)" >&2; exit 1; }
 # the engine copied in afresh each build, never read through a mount

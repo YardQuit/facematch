@@ -37,6 +37,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test
+        run: ./build-appimage.sh --test
+
       - name: Build
         run: ./build-appimage.sh
 
