@@ -96,8 +96,8 @@ class Faces:
         height, width = image.shape[:2]
         for side in (640, 1280, 320):
             scale = min(1.0, side / max(height, width))
-            small = image if scale == 1.0 else cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))),
-                                                          interpolation=cv2.INTER_AREA)
+            size = (max(1, round(width * scale)), max(1, round(height * scale)))
+            small = image if scale == 1.0 else cv2.resize(image, size, interpolation=cv2.INTER_AREA)
             self.detector.setInputSize((small.shape[1], small.shape[0]))
             _, found = self.detector.detect(small)
             if found is not None and len(found):
