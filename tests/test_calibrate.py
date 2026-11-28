@@ -26,6 +26,7 @@ class TestFiles(unittest.TestCase):
     """LFW's archive and pairs.txt."""
 
     def setUp(self):
+        """A temporary folder of the test's own, gone when it ends."""
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
 

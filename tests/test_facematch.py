@@ -6,8 +6,8 @@
 Run in the build container by ./build-appimage.sh --test. The tests that run
 the models need FACEMATCH_MODELS, a folder of the two models and
 calibration.json; those that look at real faces also need FACEMATCH_LFW, the
-pinned lfw.tgz. Without them those tests are skipped. Every file a test reads
-it makes itself, in a temporary folder.
+pinned lfw.tgz. Without them those tests are skipped. Besides that archive,
+every file a test reads it makes itself, in a temporary folder.
 """
 
 import contextlib
@@ -43,6 +43,7 @@ class StandInFaces:
     given in advance; a photo named in UNREADABLE raises as a bad file does."""
 
     def __init__(self, photos, unreadable=()):
+        """Faces given by PHOTOS, a dict of path to faces; paths in UNREADABLE fail."""
         self.photos = photos
         self.unreadable = unreadable
 
@@ -57,6 +58,7 @@ def png_header(width, height):
     """The bytes of a PNG that says it is WIDTH x HEIGHT pixels, with no
     picture behind it."""
     def chunk(kind, data):
+        """A PNG chunk of KIND holding DATA, with its length and checksum."""
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b""))
@@ -264,6 +266,7 @@ class TestReadPhoto(unittest.TestCase):
     """How a photo is decoded."""
 
     def setUp(self):
+        """A temporary folder of the test's own, gone when it ends."""
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
 
@@ -335,6 +338,7 @@ class TestWithModels(unittest.TestCase):
     """The engine with its real models."""
 
     def setUp(self):
+        """A temporary folder of the test's own, gone when it ends."""
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
 
