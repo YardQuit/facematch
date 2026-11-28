@@ -197,6 +197,13 @@ class TestCompare(unittest.TestCase):
         self.assertNotIn("agreement", report)
         self.assertEqual([r["photo"] for r in report["results"]], ["c"])
 
+    def test_one_photo_under_two_names_compared_once(self):
+        faces = StandInFaces({"a": [(unit(1, 0), 1.0)], "c": [(unit(1, 0), 1.0)]})
+        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+            report = facematch.compare(["a", "./a", os.path.join(folder, "a")], ["c"], faces, CALIBRATION)
+        self.assertEqual(report["masters"], ["a"])
+        self.assertNotIn("agreement", report)
+
     def test_no_master_with_a_face(self):
         report = facematch.compare(["m"], ["c"], StandInFaces({"m": []}), CALIBRATION)
         self.assertEqual(report, {"masters": ["m"], "results": [],
@@ -302,6 +309,14 @@ class TestReadPhoto(unittest.TestCase):
         for name in ("p.jpg", "p.png", "p.webp", "p.bmp"):
             cv2.imwrite(self.path(name), np.zeros((30, 40, 3), np.uint8))
             self.assertEqual(facematch.read_photo(self.path(name)).shape, (30, 40, 3), name)
+
+    def test_camera_jpeg_with_a_preview_read(self):
+        from PIL import Image
+        photo, preview = Image.new("RGB", (40, 30)), Image.new("RGB", (20, 15))
+        photo.save(self.path("camera.jpg"), format="MPO", save_all=True, append_images=[preview])
+        with Image.open(self.path("camera.jpg")) as written:
+            self.assertEqual(written.format, "MPO")
+        self.assertEqual(facematch.read_photo(self.path("camera.jpg")).shape, (30, 40, 3))
 
     def test_other_formats_refused(self):
         cv2.imwrite(self.path("p.tif"), np.zeros((30, 40, 3), np.uint8))

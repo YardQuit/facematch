@@ -121,8 +121,10 @@ class Faces:
 LONGEST_DECODED = 4000
 
 # The kinds of photo read, as Pillow names them: OpenCV reads many more, but
-# each decoder is code that untrusted files reach.
-FORMATS = {"JPEG", "PNG", "WEBP", "BMP"}
+# each decoder is code that untrusted files reach. MPO is a JPEG with more
+# images after the first (a camera's preview, a phone's depth map), which
+# OpenCV decodes as the JPEG it starts with.
+FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "BMP"}
 READ = "JPEG, PNG, WebP or BMP"
 
 REDUCED = {1: cv2.IMREAD_COLOR, 2: cv2.IMREAD_REDUCED_COLOR_2, 4: cv2.IMREAD_REDUCED_COLOR_4,
@@ -176,6 +178,11 @@ def probability(similarity, calibration):
     return min(0.99, max(0.01, 1.0 / (1.0 + math.exp(-z))))
 
 
+def once(paths):
+    """PATHS in order, each file only under the first of its names."""
+    return list({os.path.realpath(p): p for p in reversed(paths)}.values())[::-1]
+
+
 def measured(found):
     """The faces of FOUND whose embeddings are finite numbers: a degenerate
     face can come out of the recogniser as NaN."""
@@ -184,8 +191,9 @@ def measured(found):
 
 def compare(masters, candidates, faces, calibration):
     """The report comparing the photos CANDIDATES with the template of the
-    photos MASTERS (paths, each taken once), as a dict ready for JSON."""
-    masters, candidates = list(dict.fromkeys(masters)), list(dict.fromkeys(candidates))
+    photos MASTERS (paths, each photo taken once under the first name given
+    for it), as a dict ready for JSON."""
+    masters, candidates = once(masters), once(candidates)
     errors = []
     template = []
     for path in masters:

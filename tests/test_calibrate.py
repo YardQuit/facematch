@@ -92,8 +92,16 @@ class TestFit(unittest.TestCase):
         self.assertAlmostEqual(intercept, -1, delta=0.1)
 
     def test_separated_pairs_refused(self):
-        with self.assertRaisesRegex(ValueError, "separate"):
+        with self.assertRaisesRegex(calibrate.NoBestCurve, "separate"):
             calibrate.fit_logistic(np.array([0.1, 0.2, 0.3, 0.4]), np.array([0.0, 0.0, 1.0, 1.0]))
+
+    def test_touching_pairs_refused(self):
+        with self.assertRaisesRegex(calibrate.NoBestCurve, "separate"):
+            calibrate.fit_logistic(np.array([0.1, 0.2, 0.2, 0.3]), np.array([0.0, 0.0, 1.0, 1.0]))
+
+    def test_pairs_of_one_kind_refused(self):
+        with self.assertRaisesRegex(calibrate.NoBestCurve, "only pairs of one kind"):
+            calibrate.fit_logistic(np.array([0.1, 0.2, 0.3]), np.array([0.0, 0.0, 0.0]))
 
     def test_scores_of_a_sure_curve(self):
         loss, brier, accuracy = calibrate.scores(100.0, 0.0, np.array([-1.0, 1.0]), np.array([0.0, 1.0]))

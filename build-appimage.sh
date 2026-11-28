@@ -97,6 +97,8 @@ if ! podman container exists "$container"; then
     { podman rm -f "$container" >/dev/null; exit 1; }
 fi
 podman start "$container" >/dev/null
+others=$(podman ps -a --format '{{.Names}}' | grep '^facematch-build-' | grep -vx "$container" || true)
+[ -z "$others" ] || echo "containers of earlier builds, no longer used: $(echo $others)" >&2
 podman cp "$here/requirements.txt" "$container:/tmp/requirements.txt"
 # the Python and its packages, made once: InsightFace builds its C parts here
 podman exec "$container" bash -c '
@@ -105,7 +107,7 @@ podman exec "$container" bash -c '
     # unpacked aside and moved in whole, so that a broken unpacking is never taken as done
     rm -rf /opt/python.part && mkdir -p /opt/python.part /opt/AppDir/usr
     tar -xzf /cache/python.tar.gz -C /opt/python.part
-    mv /opt/python.part/python /opt/AppDir/usr/python
+    rm -rf /opt/AppDir/usr/python && mv /opt/python.part/python /opt/AppDir/usr/python
   fi
   py=/opt/AppDir/usr/python/bin/python3
   export NO_ALBUMENTATIONS_UPDATE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
@@ -190,7 +192,15 @@ EOF
   rm -rf /tmp/AppDir && cp -a $app /tmp/AppDir'
 rm -rf "$build/AppDir"
 podman cp "$container:/tmp/AppDir" "$build/AppDir"
-# what comes out of the container is not trusted to hold no links pointing elsewhere on this machine
+# what comes out of the container is not trusted: a link in it pointing out of it
+# could send a write below, or a file packed into the AppImage, anywhere on this machine
+appdir="$(readlink -f "$build/AppDir")"
+while IFS= read -r -d '' link; do
+  case "$(readlink -m "$link")" in
+    "$appdir"/*) ;;
+    *) echo "$link points out of the AppDir: not built" >&2; exit 1 ;;
+  esac
+done < <(find "$appdir" -type l -print0)
 cp --remove-destination "$here/LICENSE" "$build/AppDir/usr/share/facematch/licenses/LICENSE-facematch"
 cp --remove-destination "$here/facematch.png" "$build/AppDir/facematch.png"
 verify "$cache/appimagetool-x86_64.AppImage" "$appimagetool_sha256"

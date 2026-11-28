@@ -87,14 +87,19 @@ def photo_path(lfw, person, number):
     return f"{lfw}/{person}/{person}_{number:04d}.jpg"
 
 
+class NoBestCurve(Exception):
+    """The pairs given admit no best logistic curve."""
+
+
 def fit_logistic(x, y, steps=200):
     """The slope and intercept of the logistic curve best fitting labels Y
     (0 or 1) on X, by Newton's method on the log likelihood; an error when
-    X separates the labels, so that no curve fits best."""
-    # separated, the likelihood has no maximum: the curve only grows steeper
-    if x[y == 0].max(initial=-np.inf) < x[y == 1].min(initial=np.inf) or \
-            x[y == 1].max(initial=-np.inf) < x[y == 0].min(initial=np.inf):
-        raise ValueError("the similarities separate the pairs completely: no curve fits best")
+    X separates the labels, so that no curve fits best (NoBestCurve)."""
+    if not len(y) or y.min() == y.max():
+        raise NoBestCurve("only pairs of one kind: no curve fits best")
+    # separated, even touching at one value, the likelihood has no maximum: the curve only grows steeper
+    if x[y == 0].max() <= x[y == 1].min() or x[y == 1].max() <= x[y == 0].min():
+        raise NoBestCurve("the similarities separate the pairs completely: no curve fits best")
     w = np.zeros(2)
     a = np.column_stack([x, np.ones_like(x)])
     for _ in range(steps):
@@ -134,7 +139,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="calibrate-") as folder:
             try:
                 return calibrate(unpack_photos(lfw, folder), folds, args.models, args.out)
-            except ValueError as e:
+            except NoBestCurve as e:
                 sys.exit(f"calibrate.py: {e}")
 
 
