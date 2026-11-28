@@ -48,14 +48,25 @@ Tuatara never downloads it: what runs is the file you checked.
 ## Running it
 
 ```sh
-facematch-x86_64.AppImage --master a.jpg --master b.jpg --candidate c.jpg d.jpg [--json]
+facematch-x86_64.AppImage --master a.jpg --master b.jpg \
+    --candidate c.jpg d.jpg [--json]
 ```
 
 prints each candidate, the most probable first, with its probability (from
 1% to 99%, the ends of the ODNI's scale), the words for it and its
-similarity. A master's face is the largest in its photo; a candidate's is
-whichever of its faces is likeliest. Several master photos are averaged into
-one template, and how alike they are is printed first.
+similarity; candidates held at 99% or 1% are ranked by their similarity. A
+master's face is the largest in its photo; a candidate's is whichever of its
+faces is likeliest. Several master photos are averaged into one template,
+and how alike they are is printed first. A photo named twice is compared
+once.
+
+The photos may be JPEG, PNG, WebP or BMP; any other kind is refused with a
+warning, as each decoder is code that an untrusted file reaches.
+
+The probability is calibrated for one face against one face. A candidate
+photo with many faces is given its likeliest, and the best of many strangers
+is more often a close match than one stranger is, so in a crowd photo a high
+probability deserves a second look.
 
 YuNet finds faces of moderate size, so a large photo (a camera's, a close-up
 profile picture) is looked at made smaller, its longest side 640 pixels (then
@@ -105,7 +116,13 @@ FACEMATCH_LFW=lfw.tgz ./build-appimage.sh --test
 runs the tests in `tests/` with the container's Python and the models, the
 same as the AppImage's. The second form also gives it the pinned `lfw.tgz`
 (see Calibrating), from which a few photos are compared as faces; without it
-those tests are skipped. The tests read only files they make themselves.
+those tests are skipped. Besides that archive, the tests read only files
+they make themselves.
+
+The first run sets up the container as a build does (Ubuntu's compiler, the
+Python packages, InsightFace compiled), and every run needs the models in
+`build/cache/` and `calibration.json`. The release workflow runs the tests
+without `lfw.tgz`, so those comparing faces from it are run only here.
 
 ## Calibrating
 
@@ -117,10 +134,13 @@ all pairs to `calibration.json` with the held-out scores and how the
 probabilities hold in bands.
 
 ```sh
-./build-appimage.sh --env          # the container's Python, with the models
-# lfw.tgz and pairs.txt (see below), copied into the container, then:
-python3 calibrate.py --lfw lfw.tgz --pairs pairs.txt --models models --out calibration.json
+./build-appimage.sh --calibrate lfw.tgz pairs.txt
 ```
+
+runs `calibrate.py` with the container's Python and the models, and writes
+the curve to `build/calibration.json`, to be compared with
+`calibration.json` before it takes its place. Similarities that separate the
+pairs completely have no best curve; `calibrate.py` then says so and stops.
 
 LFW's own site is gone; scikit-learn keeps copies on figshare
 (`https://ndownloader.figshare.com/files/5976018` for `lfw.tgz`,

@@ -17,8 +17,31 @@ Tests, run in the build container by `./build-appimage.sh --test` and by the
 release workflow before it builds. They pin the command-line options and the
 text and JSON reports, which the Tuatara package relies on.
 
+Photos are read only when they are JPEG, PNG, WebP or BMP; anything else
+is refused with a warning. OpenCV carries decoders for many more formats
+(TIFF, JPEG 2000, HDR and others), each of them code an untrusted photo
+reaches. A missing file now says "no such file".
+
+A label now always belongs to the percentage shown: 94.96% was printed as
+"95.0% Very likely", where the scale says "Almost certain". Candidates held
+at 99% or 1% are ranked by their similarity instead of the order given. A
+photo named twice is compared once; one photo given twice as master no
+longer reports that it agrees with itself. A face the recogniser cannot
+measure is reported, not given "Almost no chance" and NaN in the JSON.
+facematch.py turns off a library's update check itself, so a run from
+source stays offline too. Inside another AppImage it no longer looks for
+its models in that AppImage.
+
+`calibrate.py` reads LFW's files from the same open file it checked, leaves
+out a fold whose pairs were all skipped instead of crashing, and stops when
+the similarities separate the pairs completely.
+
 `build-appimage.sh` makes its container again when the one it finds was
-made for the project in another folder, which could no longer start.
+made for the project in another folder, which could no longer start, or
+for another Python or image; it mounts the download cache read-only, does
+not keep a container whose setup failed, refuses an unknown option, and
+has a `--calibrate` mode. The README's calibration steps did not work as
+written; they now use that mode.
 
 ## 1.1.0
 
