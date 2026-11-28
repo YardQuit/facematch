@@ -169,18 +169,51 @@ def load_calibration(folder):
         return json.load(f)
 
 
-def probability(similarity, calibration):
-    """The probability, 0.01 to 0.99, that two faces SIMILARITY alike are one
-    person's, held within the ODNI's scale."""
-    # no calibration on a few thousand pairs supports a certainty beyond it;
-    # z is held to +-50 first, past which exp overflows and the answer is the same
-    z = max(-50.0, min(50.0, calibration["slope"] * similarity + calibration["intercept"]))
-    return min(0.99, max(0.01, 1.0 / (1.0 + math.exp(-z))))
+def curve(calibration, masters):
+    """The entry of CALIBRATION for a template of MASTERS photos: the one in
+    its "templates" for the most masters not above MASTERS, else its own."""
+    fitting = [t for t in calibration.get("templates", []) if t["masters"] <= masters]
+    return max(fitting, key=lambda t: t["masters"]) if fitting else calibration
+
+
+def share_below(similarity, quantiles):
+    """The share of the similarities whose evenly spaced QUANTILES are given
+    that lie below SIMILARITY, between the quantiles by straight lines."""
+    return float(np.interp(similarity, quantiles, np.linspace(0.0, 1.0, len(quantiles))))
+
+
+def probability(similarity, calibration, faces=1, masters=1):
+    """The probability, 0.01 to 0.99, that the likeliest of FACES faces in a
+    photo, SIMILARITY alike to a template of MASTERS photos, is the person's,
+    held within the ODNI's scale.
+
+    The curve gives the odds for one face. Of several faces at most one is
+    the person, and the best of many strangers is more alike than one: with
+    F0 and F1 the shares of strangers' and of the person's own faces below
+    SIMILARITY, the odds are (odds1 * F0 + (FACES - 1) * F1) / (FACES * F0).
+    Without those shares in CALIBRATION, FACES changes nothing."""
+    entry = curve(calibration, masters)
+    # z is held to +-50, past which exp overflows and the answer is the same
+    odds = math.exp(max(-50.0, min(50.0, entry["slope"] * similarity + entry["intercept"])))
+    if faces > 1 and "different" in entry:
+        # below every stranger seen, F0 is taken as half a step of its quantiles
+        f0 = max(share_below(similarity, entry["different"]), 0.5 / (len(entry["different"]) - 1))
+        odds = (odds * f0 + (faces - 1) * share_below(similarity, entry["same"])) / (faces * f0)
+    # no calibration on a few thousand pairs supports a certainty beyond the scale
+    return min(0.99, max(0.01, odds / (1.0 + odds)))
 
 
 def once(paths):
     """PATHS in order, each file only under the first of its names."""
     return list({os.path.realpath(p): p for p in reversed(paths)}.values())[::-1]
+
+
+def average(embeddings):
+    """The template of several EMBEDDINGS of one person: their mean, made of
+    unit length; None when they cancel out."""
+    mean = np.mean(embeddings, axis=0)
+    norm = np.linalg.norm(mean)
+    return mean / norm if norm >= 1e-6 else None
 
 
 def measured(found):
@@ -217,11 +250,10 @@ def compare(masters, candidates, faces, calibration):
     agreement = None
     if len(template) > 1:
         agreement = min(float(np.dot(a, b)) for i, a in enumerate(template) for b in template[i + 1:])
-    mean = np.mean(template, axis=0)
-    if np.linalg.norm(mean) < 1e-6:
+    mean = average(template)
+    if mean is None:
         return {"masters": masters, "results": [],
                 "errors": errors + ["the master photos' faces cancel out: nothing compared"]}
-    mean = mean / np.linalg.norm(mean)
     results = []
     for path in candidates:
         try:
@@ -238,7 +270,7 @@ def compare(masters, candidates, faces, calibration):
             continue
         similarity = max(float(np.dot(mean, f[0])) for f in found)
         # the words are those of the percentage shown
-        percent = round(100.0 * probability(similarity, calibration), 1)
+        percent = round(100.0 * probability(similarity, calibration, len(found), len(template)), 1)
         results.append({"photo": path, "faces": count, "similarity": round(similarity, 4),
                         "probability": percent, "label": label(percent)})
     # held at 99% and 1%, many are ranked by their similarity

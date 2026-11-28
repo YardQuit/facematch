@@ -8,8 +8,10 @@ reads it makes itself, in a temporary folder.
 """
 
 import contextlib
+import hashlib
 import io
 import json
+import math
 import os
 import tarfile
 import tempfile
@@ -155,6 +157,63 @@ class TestCalibrate(unittest.TestCase):
         lines = "3 2\n" + "\n".join(same[:2] + other[:2] + same[2:] + other[2:] + nobody) + "\n"
         result = self.run_folds(lines)
         self.assertEqual((result["pairs"], result["skipped"]), (8, 4))
+
+
+
+class CrowdFaces:
+    """Faces found without the models, for made-up people: each person at an
+    angle of their own, each photo of them scattered up to 0.7 from it."""
+
+    def __init__(self, folder, confidence):
+        """Take the arguments of facematch.Faces and need none of them."""
+
+    def embeddings(self, path):
+        """One face for PATH, a unit vector at its person's angle plus its photo's scatter."""
+        person, number = os.path.basename(path)[:-4].rsplit("_", 1)
+        angle = int(hashlib.sha256(person.encode()).hexdigest()[:8], 16) / 2 ** 32 * 2 * math.pi
+        angle += (int(number) * 7919 % 100) / 100 * 1.4 - 0.7
+        return [(np.array([math.cos(angle), math.sin(angle)]), 1.0)]
+
+
+class TestTemplatesAndCrowds(unittest.TestCase):
+    """Curves for templates of several masters, and the check on crowds."""
+
+    @classmethod
+    def setUpClass(cls):
+        """One run of calibrate over 80 made-up people of 3 to 9 photos each."""
+        with tempfile.TemporaryDirectory() as folder:
+            people = {f"P{i:02d}": 3 + i % 7 for i in range(80)}
+            for name, count in people.items():
+                os.makedirs(os.path.join(folder, name))
+                for k in range(1, count + 1):
+                    open(os.path.join(folder, name, f"{name}_{k:04d}.jpg"), "w").close()
+            same = [f"P{i:02d} 1 {2 + i % (people[f'P{i:02d}'] - 1)}" for i in range(20)]
+            other = [f"P{i:02d} 1 P{i + 40:02d} {1 + i % 3}" for i in range(20)]
+            lines = "2 10\n" + "\n".join(same[:10] + other[:10] + same[10:] + other[10:]) + "\n"
+            out = os.path.join(folder, "calibration.json")
+            with mock.patch.object(facematch, "Faces", CrowdFaces), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                calibrate.calibrate(folder, calibrate.read_pairs(io.StringIO(lines)), "models", out)
+            with open(out, encoding="utf-8") as f:
+                cls.result = json.load(f)
+
+    def test_spreads_of_one_face(self):
+        for kind in ("same", "different"):
+            spread = self.result[kind]
+            self.assertEqual(len(spread), 201)
+            self.assertEqual(spread, sorted(spread))
+
+    def test_a_curve_for_each_template_size(self):
+        self.assertEqual([t["masters"] for t in self.result["templates"]], list(calibrate.TEMPLATE_SIZES))
+        for entry in self.result["templates"]:
+            self.assertGreater(entry["pairs"], 0)
+            self.assertEqual(len(entry["same"]), 201)
+
+    def test_crowds_scored_better_counting_their_faces(self):
+        crowd = [c for c in self.result["crowds"] if c["masters"] == 1 and c["faces"] == 30][0]
+        self.assertLess(crowd["counting_faces"]["log_loss"], crowd["as_one_face"]["log_loss"])
+        alone = [c for c in self.result["crowds"] if c["masters"] == 1 and c["faces"] == 1][0]
+        self.assertEqual(alone["counting_faces"], alone["as_one_face"])
 
 
 if __name__ == "__main__":

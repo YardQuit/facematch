@@ -9,8 +9,16 @@ standard protocol, pairs.txt: ten folds of 300 pairs of one person and 300
 of two. For each fold a logistic curve P(same | similarity) is fitted on the
 other nine and scored on it (log loss, Brier score, accuracy at 50%), so the
 report says how well the probabilities hold on photos the curve never saw;
-then the curve fitted on all 6000 is written as calibration.json. The pairs
-are half the same person, so the probabilities are at even odds.
+then the curve fitted on all 6000 is written as calibration.json, with how
+the similarities of each kind of pair are spread (their quantiles). The
+pairs are half the same person, so the probabilities are at even odds.
+
+A template of several masters is more alike to the person than one photo,
+so curves for 2 to 5 masters are fitted the same way on LFW's people with
+enough photos: each person's photos averaged as facematch averages masters,
+compared with another photo of theirs and with a stranger's, the folds split
+by person. Last, crowds made of LFW faces check, on folds the curves never
+saw, the probability facematch gives the likeliest of several faces.
 
 LFW's archive and pairs.txt are checked against the SHA-256 sums in PINNED
 before anything is read, each read from the same open file it was checked
@@ -24,6 +32,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import sys
 import tarfile
 import tempfile
@@ -113,6 +122,91 @@ def fit_logistic(x, y, steps=200):
     return float(w[0]), float(w[1])
 
 
+# The template sizes calibrated; facematch uses the largest not above its masters.
+TEMPLATE_SIZES = (2, 3, 4, 5)
+# The numbers of faces in the crowds checked.
+CROWD_SIZES = (1, 2, 5, 10, 30)
+# Trials taken from one person, so that LFW's most photographed people do not outweigh the rest.
+PER_PERSON = 5
+SEED = 1
+
+
+def quantiles(values):
+    """201 evenly spaced quantiles of VALUES, from the least to the greatest."""
+    return [round(float(q), 5) for q in np.quantile(values, np.linspace(0.0, 1.0, 201))]
+
+
+def fit_folds(data):
+    """The curve fitted on DATA, a list of folds, each an array of rows
+    (similarity, same): fitted on all but one fold and scored on that one,
+    each fold in turn, then fitted on all; a dict ready for JSON, with the
+    quantiles of the similarities of each kind of pair."""
+    held_out = []
+    for k in range(len(data)):
+        if not len(data[k]):
+            continue  # every pair of the fold skipped: nothing to score on
+        train = np.concatenate([d for i, d in enumerate(data) if i != k])
+        slope, intercept = fit_logistic(train[:, 0], train[:, 1])
+        held_out.append(scores(slope, intercept, data[k][:, 0], data[k][:, 1]))
+    rows = np.concatenate(data)
+    slope, intercept = fit_logistic(rows[:, 0], rows[:, 1])
+    loss, brier, accuracy = (np.mean([h[i] for h in held_out]) for i in range(3))
+    return {"slope": slope, "intercept": intercept, "pairs": int(len(rows)),
+            "held_out": {"log_loss": round(float(loss), 4), "brier": round(float(brier), 4),
+                         "accuracy": round(float(accuracy), 4),
+                         "accuracy_spread": round(float(np.std([h[2] for h in held_out])), 4)},
+            "same": quantiles(rows[rows[:, 1] == 1, 0]), "different": quantiles(rows[rows[:, 1] == 0, 0])}
+
+
+def bands(entry, rows):
+    """How the probabilities of ENTRY's curve hold on ROWS (similarity, same):
+    the share of same-person pairs in bands of predicted probability."""
+    p = 1 / (1 + np.exp(-(entry["slope"] * rows[:, 0] + entry["intercept"])))
+    found = []
+    for low, high in [(0, .05), (.05, .2), (.2, .45), (.45, .55), (.55, .8), (.8, .95), (.95, 1.01)]:
+        inside = (p >= low) & (p < high)
+        if inside.any():
+            found.append({"predicted": [low, min(high, 1)], "pairs": int(inside.sum()),
+                          "same_person": round(float(rows[inside, 1].mean()), 4)})
+    return found
+
+
+def people_of(photos):
+    """LFW's people under the folder PHOTOS: a dict of each name to the
+    numbers of their photos, in order."""
+    people = {}
+    for name in sorted(os.listdir(photos)):
+        folder = os.path.join(photos, name)
+        if os.path.isdir(folder):
+            people[name] = sorted(int(f[len(name) + 1:-4]) for f in os.listdir(folder)
+                                  if f.startswith(name + "_") and f.endswith(".jpg"))
+    return people
+
+
+def fold_of(name):
+    """The fold, 0 to 9, of the person NAME: the same on every run."""
+    return int(hashlib.sha256(name.encode()).hexdigest()[:8], 16) % 10
+
+
+def trials(people, masters, rng):
+    """For each person of PEOPLE with more than MASTERS photos, up to
+    PER_PERSON trials (fold, template, probe, stranger): MASTERS of their
+    photos, another of theirs, and a photo of someone else of their fold."""
+    folds = [[(n, k) for n in people if fold_of(n) == f for k in people[n]] for f in range(10)]
+    found = []
+    for name, numbers in people.items():
+        if len(numbers) <= masters:
+            continue
+        pool = [p for p in folds[fold_of(name)] if p[0] != name]
+        for _ in range(min(PER_PERSON, len(numbers) - masters)):
+            chosen = rng.choice(numbers, masters + 1, replace=False)
+            if not pool:
+                break
+            stranger = pool[rng.integers(len(pool))]
+            found.append((fold_of(name), [(name, int(k)) for k in chosen[:-1]], (name, int(chosen[-1])), stranger))
+    return found
+
+
 def scores(slope, intercept, x, y):
     """Log loss, Brier score and accuracy at 50% of the curve on X, Y."""
     p = np.clip(1 / (1 + np.exp(-(slope * x + intercept))), 1e-12, 1 - 1e-12)
@@ -157,6 +251,12 @@ def calibrate(photos, folds, models, out):
             cache[photo] = facematch.main_face(found) if found else None
         return cache[photo]
 
+    def template(photos_of):
+        """The template of the photos PHOTOS_OF as facematch makes it, or None
+        when a photo has no face or they cancel out."""
+        found = [embedding(p) for p in photos_of]
+        return None if any(e is None for e in found) else facematch.average(found)
+
     data, skipped = [], 0
     for k, fold in enumerate(folds):
         rows = []
@@ -168,36 +268,81 @@ def calibrate(photos, folds, models, out):
             rows.append((float(np.dot(ea, eb)), same))
         data.append(np.array(rows).reshape(-1, 2))
         print(f"fold {k + 1}: {len(rows)} pairs", file=sys.stderr, flush=True)
-    held_out = []
-    for k in range(len(data)):
-        if not len(data[k]):
-            continue  # every pair of the fold skipped: nothing to score on
-        train = np.concatenate([d for i, d in enumerate(data) if i != k])
-        slope, intercept = fit_logistic(train[:, 0], train[:, 1])
-        held_out.append(scores(slope, intercept, data[k][:, 0], data[k][:, 1]))
-    allrows = np.concatenate(data)
-    slope, intercept = fit_logistic(allrows[:, 0], allrows[:, 1])
-    loss, brier, accuracy = (np.mean([h[i] for h in held_out]) for i in range(3))
-    spread = np.std([h[2] for h in held_out])
-    # how the probabilities hold: the fraction of same-person pairs in bands of predicted probability
-    p = 1 / (1 + np.exp(-(slope * allrows[:, 0] + intercept)))
-    bands = []
-    for low, high in [(0, .05), (.05, .2), (.2, .45), (.45, .55), (.55, .8), (.8, .95), (.95, 1.01)]:
-        inside = (p >= low) & (p < high)
-        if inside.any():
-            bands.append({"predicted": [low, min(high, 1)], "pairs": int(inside.sum()),
-                          "same_person": round(float(allrows[inside, 1].mean()), 4)})
-    result = {"slope": slope, "intercept": intercept,
-              "source": f"LFW, {len(allrows)} labelled pairs at even odds, {date.today().isoformat()}",
-              "pairs": int(len(allrows)), "skipped": skipped,
-              "held_out": {"log_loss": round(float(loss), 4), "brier": round(float(brier), 4),
-                           "accuracy": round(float(accuracy), 4), "accuracy_spread": round(float(spread), 4)},
-              "similarity_at_even_chance": round(-intercept / slope, 4) if slope else None,
-              "bands": bands}
+    single = fit_folds(data)
+    even = round(-single["intercept"] / single["slope"], 4) if single["slope"] else None
+    result = {"slope": single["slope"], "intercept": single["intercept"],
+              "source": f"LFW, {single['pairs']} labelled pairs at even odds, {date.today().isoformat()}",
+              "pairs": single["pairs"], "skipped": skipped, "held_out": single["held_out"],
+              "similarity_at_even_chance": even,
+              "bands": bands(single, np.concatenate(data)), "same": single["same"], "different": single["different"],
+              "templates": [], "crowds": []}
+
+    people = people_of(photos)
+    for masters in (1,) + TEMPLATE_SIZES:
+        rng = np.random.default_rng(SEED + masters)
+        made = []  # (fold, template, probe embedding, similarity to the probe, similarity to the stranger)
+        for fold, chosen, probe, stranger in trials(people, masters, rng):
+            mean, ep, es = template(chosen), embedding(probe), embedding(stranger)
+            if mean is not None and ep is not None and es is not None:
+                made.append((fold, chosen, mean, float(np.dot(mean, ep)), float(np.dot(mean, es))))
+        folded = [np.array([(m[3], 1) for m in made if m[0] == f] + [(m[4], 0) for m in made if m[0] == f])
+                  .reshape(-1, 2) for f in range(10)]
+        if sum(len(d) > 0 for d in folded) < 2:
+            print(f"templates of {masters}: too few people with enough photos, left out", file=sys.stderr)
+            continue
+        if masters > 1:
+            result["templates"].append({"masters": masters, **fit_folds(folded)})
+        result["crowds"] += crowds(masters, made, folded, people, embedding, rng)
+        print(f"templates of {masters}: {len(made)} trials", file=sys.stderr, flush=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
     return 0
+
+
+def crowds(masters, made, folded, people, embedding, rng):
+    """How the probability of the likeliest of several faces holds, for
+    templates of MASTERS photos: for each fold, the curve and the spreads
+    fitted on the other folds of FOLDED, and crowds of each size in
+    CROWD_SIZES made from the trials MADE of that fold (fold, template photos,
+    template, similarity to the probe, -), half with the person's probe among
+    strangers of the fold. Scored as facematch gives it and as the curve for
+    one face would; a list of dicts ready for JSON."""
+    totals = {(n, way): [] for n in CROWD_SIZES for way in ("as_one_face", "counting_faces")}
+    for k in range(10):
+        trials_k = [m for m in made if m[0] == k]
+        if not trials_k:
+            continue
+        entry = fit_folds([d for i, d in enumerate(folded) if i != k])
+        pool = [(n, p) for n in people if fold_of(n) == k for p in people[n]]
+        for i, (_, chosen, mean, to_probe, _) in enumerate(trials_k):
+            person = chosen[0][0]
+            strangers = [p for p in pool if p[0] != person]
+            present = i % 2 == 0
+            for n in CROWD_SIZES:
+                count = n - 1 if present else n
+                picked = [strangers[j] for j in rng.choice(len(strangers), min(count, len(strangers)), replace=False)]
+                found = [float(np.dot(mean, e)) for e in map(embedding, picked) if e is not None]
+                if present:
+                    found.append(to_probe)
+                if not found:
+                    continue
+                best = max(found)
+                for way, faces in (("as_one_face", 1), ("counting_faces", len(found))):
+                    p = facematch.probability(best, entry, faces=faces)
+                    p = min(max(p, 1e-12), 1 - 1e-12)
+                    totals[(n, way)].append((p, 1.0 if present else 0.0))
+    found = []
+    for n in CROWD_SIZES:
+        entry = {"masters": masters, "faces": n, "trials": len(totals[(n, "counting_faces")])}
+        if not entry["trials"]:
+            continue
+        for way in ("as_one_face", "counting_faces"):
+            p, y = np.array(totals[(n, way)]).T
+            entry[way] = {"log_loss": round(float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))), 4),
+                          "brier": round(float(np.mean((p - y) ** 2)), 4)}
+        found.append(entry)
+    return found
 
 
 if __name__ == "__main__":

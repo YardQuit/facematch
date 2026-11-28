@@ -91,6 +91,62 @@ class TestProbability(unittest.TestCase):
         self.assertEqual(facematch.probability(1.0, steep), 0.99)
 
 
+# spreads where, at a similarity of 0.3, 80% of strangers and 30% of the person's own faces lie below
+SPREAD = dict(CALIBRATION, different=list(np.linspace(-0.5, 0.5, 201)), same=list(np.linspace(0.0, 1.0, 201)))
+
+
+class TestCrowdsAndTemplates(unittest.TestCase):
+    """The probability for the best of several faces, and for a template of
+    several masters."""
+
+    def test_one_face_is_the_curve(self):
+        for similarity in (-0.2, 0.2, 0.25, 0.3):
+            self.assertAlmostEqual(facematch.probability(similarity, SPREAD, faces=1),
+                                   facematch.probability(similarity, CALIBRATION))
+
+    def test_best_of_several_faces(self):
+        # z = 30 * 0.3 - 7 = 2; odds (e^2 * 0.8 + 4 * 0.3) / (5 * 0.8)
+        odds = (math.exp(2) * 0.8 + 4 * 0.3) / (5 * 0.8)
+        self.assertAlmostEqual(facematch.probability(0.3, SPREAD, faces=5), odds / (1 + odds))
+
+    def test_more_faces_less_probable(self):
+        found = [facematch.probability(0.28, SPREAD, faces=n) for n in (1, 2, 5, 30)]
+        self.assertEqual(found, sorted(found, reverse=True))
+        self.assertLess(found[-1], found[0])
+
+    def test_below_every_stranger(self):
+        # no stranger and none of the person's faces this low: the curve's odds (here 1) shared among N
+        level = dict(SPREAD, intercept=18.0)
+        self.assertAlmostEqual(facematch.probability(-0.6, level, faces=4), 0.25 / 1.25)
+
+    def test_without_spreads_faces_change_nothing(self):
+        self.assertEqual(facematch.probability(0.28, CALIBRATION, faces=30),
+                         facematch.probability(0.28, CALIBRATION))
+
+    def test_template_curve_chosen(self):
+        templates = dict(CALIBRATION, templates=[{"masters": 2, "slope": 30.0, "intercept": -8.0},
+                                                 {"masters": 3, "slope": 30.0, "intercept": -9.0}])
+        def expected(intercept):
+            return facematch.probability(0.3, dict(CALIBRATION, intercept=intercept))
+        self.assertEqual(facematch.probability(0.3, templates, masters=1), expected(-7.0))
+        self.assertEqual(facematch.probability(0.3, templates, masters=2), expected(-8.0))
+        self.assertEqual(facematch.probability(0.3, templates, masters=7), expected(-9.0))
+
+    def test_compare_counts_faces_and_masters(self):
+        calibration = dict(SPREAD, templates=[{"masters": 2, "slope": 30.0, "intercept": -8.0}])
+        near = unit(0.28, math.sqrt(1 - 0.28 ** 2))
+        faces = StandInFaces({"m": [(unit(1, 0), 1.0)], "n": [(unit(1, 0), 1.0)],
+                              "alone": [(near, 1.0)], "crowd": [(near, 1.0)] + [(unit(0, 1), 1.0)] * 9})
+        one = {r["photo"]: r for r in facematch.compare(["m"], ["alone", "crowd"], faces, calibration)["results"]}
+        self.assertEqual(one["alone"]["probability"], round(100 * facematch.probability(0.28, calibration), 1))
+        self.assertEqual(one["crowd"]["probability"],
+                         round(100 * facematch.probability(0.28, calibration, faces=10), 1))
+        two = facematch.compare(["m", "n"], ["alone"], faces, calibration)
+        self.assertEqual(two["results"][0]["probability"],
+                         round(100 * facematch.probability(0.28, calibration, masters=2), 1))
+        self.assertEqual(two["agreement_probability"], round(100 * facematch.probability(1.0, calibration), 1))
+
+
 class TestModelsFolder(unittest.TestCase):
     """Where the models are looked for."""
 
