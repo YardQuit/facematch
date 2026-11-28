@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+The probability counts the faces in a candidate photo and the masters in
+the template, so the numbers change for crowd photos and several masters
+(the next release is 1.2.0). The curve was fitted for one face against one
+face. The likeliest of many strangers is more alike than one stranger, so
+crowd photos were given too high a probability: a similarity of 0.35 was
+96.7% in a photo of 30 faces and is now 50.4%. A template averaged from
+several masters is more alike to the person than one photo; templates of 2
+to 5 masters now have curves of their own. calibration.json gains the
+spreads of both kinds of similarity, the template curves and a held-out
+check on crowds made of LFW faces; an older facematch reads it as before,
+and facematch given an older one behaves as before. The curve for one face
+is now engine 1.1.0's own, 0.0004 less steep.
+
 `calibrate.py` pins LFW: it takes the archive `lfw.tgz` in place of an
 unpacked folder, checks it and `pairs.txt` against SHA-256 sums before
 reading anything, and unpacks the photos into a temporary folder. LFW's

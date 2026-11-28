@@ -63,10 +63,12 @@ once.
 The photos may be JPEG, PNG, WebP or BMP; any other kind is refused with a
 warning, as each decoder is code that an untrusted file reaches.
 
-The probability is calibrated for one face against one face. A candidate
-photo with many faces is given its likeliest, and the best of many strangers
-is more often a close match than one stranger is, so in a crowd photo a high
-probability deserves a second look.
+The probability counts how many faces a candidate photo has and how many
+masters made the template. The best of many strangers is more often a close
+match than one stranger, so the same similarity is less probable in a crowd:
+0.35 is 96.7% for a photo of one face and 50.4% for the likeliest of 30. A
+template of several masters is more alike to the person than one photo, so
+it has curves of its own (see Calibrating).
 
 YuNet finds faces of moderate size, so a large photo (a camera's, a close-up
 profile picture) is looked at made smaller, its longest side 640 pixels (then
@@ -130,8 +132,27 @@ A similarity is not a probability. `calibrate.py` runs the same pipeline over
 LFW's standard protocol (`pairs.txt`: ten folds of 300 same-person and 300
 different-person pairs), fits a logistic curve P(same | similarity) on nine
 folds and scores it on the tenth, ten times, then writes the curve fitted on
-all pairs to `calibration.json` with the held-out scores and how the
-probabilities hold in bands.
+all pairs to `calibration.json` with the held-out scores, how the
+probabilities hold in bands, and how the similarities of each kind of pair
+are spread (201 quantiles).
+
+Templates of 2 to 5 masters get curves of their own, fitted the same way on
+LFW's people with enough photos: some of a person's photos averaged as
+facematch averages masters, compared with another photo of theirs and with
+a stranger's, up to five trials a person, the folds split by person. A
+template of more than five masters takes the curve for five.
+
+For the likeliest of N faces in a photo, at most one of them the person,
+facematch takes the curve's odds for one face and the shares F0 and F1 of
+strangers' and of the person's own similarities below s:
+
+```
+odds = (odds for one face × F0 + (N − 1) × F1) / (N × F0)
+```
+
+which for one face is the curve itself. `calibrate.py` checks this on
+crowds made of LFW faces, on folds the curves never saw, half of them with
+the person among strangers of their fold.
 
 ```sh
 ./build-appimage.sh --calibrate lfw.tgz pairs.txt
@@ -161,6 +182,13 @@ within 0.0005 of 1.0.0's (see `CHANGELOG.md`). Run again on 2026-11-12 with
 the pinned LFW files, 1.0.0 gives the curve and scores above to the last
 digit, and 1.1.0 the same held-out scores and bands with a slope 0.0004
 lower.
+
+The calibration of 2026-11-29 takes engine 1.1.0's curve for one face and
+adds the rest. Templates of 2 to 5 masters are 99.5% to 99.7% right at 50%
+on held-out folds. On crowds of 30 faces with one master, counting the faces
+brings the held-out log loss from 0.193 to 0.098 and the Brier score from
+0.056 to 0.024; it does better for every crowd and template size checked
+(the `crowds` entries of `calibration.json`).
 
 ## Licence
 

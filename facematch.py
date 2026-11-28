@@ -14,8 +14,10 @@ Faces are found with YuNet (OpenCV Zoo, MIT), aligned on their five
 landmarks with InsightFace's norm_crop, and made 512 numbers by AuraFace-v1
 (fal, Apache 2.0) through InsightFace's ArcFace runner. Several masters are
 averaged into one template. A similarity becomes a probability by the
-logistic curve in calibration.json, fitted on LFW's 6000 labelled pairs at
-even odds (calibrate.py).
+logistic curves in calibration.json, fitted on LFW at even odds
+(calibrate.py): one for one face against one, others for templates of 2 to
+5 masters, the likeliest of several faces in a photo weighed against the
+best of as many strangers.
 
 Usage: facematch --master PHOTO [--master PHOTO...] --candidate PHOTO... [--json]
                  [--detection-confidence 0.7] [--models DIR]
