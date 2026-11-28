@@ -28,6 +28,9 @@ import math
 import os
 import sys
 
+# InsightFace loads albumentations, which otherwise looks for updates on the internet
+os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
+
 import cv2
 import numpy as np
 from insightface.model_zoo.arcface_onnx import ArcFaceONNX
@@ -55,13 +58,15 @@ def label(percent):
 
 
 def models_folder(given):
-    """The folder of the models: GIVEN, else beside this program's AppImage
-    ($APPDIR/usr/share/facematch/models), else models/ beside this file."""
+    """The folder of the models: GIVEN, else inside this program's AppImage
+    ($APPDIR/usr/share/facematch/models, when there is one: APPDIR may be
+    another AppImage's that started this program), else models/ beside this
+    file."""
     if given:
         return given
-    appdir = os.environ.get("APPDIR")
-    if appdir:
-        return os.path.join(appdir, "usr/share/facematch/models")
+    inside = os.path.join(os.environ.get("APPDIR", ""), "usr/share/facematch/models")
+    if os.environ.get("APPDIR") and os.path.isdir(inside):
+        return inside
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 
 
@@ -69,6 +74,8 @@ class Faces:
     """The detector and the recogniser, loaded once."""
 
     def __init__(self, folder, confidence):
+        """Load the models from FOLDER; a face counts when the detector is at
+        least CONFIDENCE (above 0, at most 1) sure of it."""
         self.detector = cv2.FaceDetectorYN.create(os.path.join(folder, DETECTOR), "", (320, 320),
                                                   score_threshold=confidence, nms_threshold=0.3, top_k=50)
         self.recogniser = ArcFaceONNX(model_file=os.path.join(folder, RECOGNISER))
@@ -113,6 +120,11 @@ class Faces:
 # more only costs memory (a 108-megapixel photo takes 324 MB decoded whole).
 LONGEST_DECODED = 4000
 
+# The kinds of photo read, as Pillow names them: OpenCV reads many more, but
+# each decoder is code that untrusted files reach.
+FORMATS = {"JPEG", "PNG", "WEBP", "BMP"}
+READ = "JPEG, PNG, WebP or BMP"
+
 REDUCED = {1: cv2.IMREAD_COLOR, 2: cv2.IMREAD_REDUCED_COLOR_2, 4: cv2.IMREAD_REDUCED_COLOR_4,
            8: cv2.IMREAD_REDUCED_COLOR_8}
 
@@ -121,22 +133,24 @@ def read_photo(path):
     """The photo at PATH decoded, its orientation as it says: a large one at a
     half, a quarter or an eighth of its size, so that its longest side is at
     most LONGEST_DECODED pixels where that can be done; an error when it is
-    no picture OpenCV reads."""
-    factor = 1
+    missing, of a kind not in FORMATS, over a gigapixel or cannot be decoded."""
+    if not os.path.isfile(path):
+        raise ValueError("no such file")
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None  # only the header is read, its size checked here
     try:
-        from PIL import Image
-        Image.MAX_IMAGE_PIXELS = None  # only the header is read, its size checked here
         with Image.open(path) as header:
-            width, height = header.size
+            kind, (width, height) = header.format, header.size
     except Exception:
-        width = height = 0  # a kind Pillow does not know: decoded whole
+        raise ValueError(f"not a photo facematch reads ({READ})") from None
+    if kind not in FORMATS:
+        raise ValueError(f"{kind} is not a format facematch reads ({READ})")
     if width * height > 1_000_000_000:
         raise ValueError(f"{width} x {height} pixels, over a gigapixel: not read")
-    if width:
-        factor = next((f for f in (1, 2, 4, 8) if max(width, height) / f <= LONGEST_DECODED), 8)
+    factor = next((f for f in (1, 2, 4, 8) if max(width, height) / f <= LONGEST_DECODED), 8)
     image = cv2.imread(path, REDUCED[factor])
     if image is None:
-        raise ValueError("not a picture OpenCV reads")
+        raise ValueError(f"not a photo facematch reads ({READ})")
     return image
 
 
@@ -156,14 +170,22 @@ def load_calibration(folder):
 def probability(similarity, calibration):
     """The probability, 0.01 to 0.99, that two faces SIMILARITY alike are one
     person's, held within the ODNI's scale."""
-    # no calibration on a few thousand pairs supports a certainty beyond it
-    z = calibration["slope"] * similarity + calibration["intercept"]
+    # no calibration on a few thousand pairs supports a certainty beyond it;
+    # z is held to +-50 first, past which exp overflows and the answer is the same
+    z = max(-50.0, min(50.0, calibration["slope"] * similarity + calibration["intercept"]))
     return min(0.99, max(0.01, 1.0 / (1.0 + math.exp(-z))))
+
+
+def measured(found):
+    """The faces of FOUND whose embeddings are finite numbers: a degenerate
+    face can come out of the recogniser as NaN."""
+    return [f for f in found if np.all(np.isfinite(f[0]))]
 
 
 def compare(masters, candidates, faces, calibration):
     """The report comparing the photos CANDIDATES with the template of the
-    photos MASTERS (paths), as a dict ready for JSON."""
+    photos MASTERS (paths, each taken once), as a dict ready for JSON."""
+    masters, candidates = list(dict.fromkeys(masters)), list(dict.fromkeys(candidates))
     errors = []
     template = []
     for path in masters:
@@ -175,6 +197,10 @@ def compare(masters, candidates, faces, calibration):
         if not found:
             errors.append(f"{path}: no face found in this master photo")
             continue
+        found = measured(found)
+        if not found:
+            errors.append(f"{path}: no face found that could be measured in this master photo")
+            continue
         if len(found) > 1:
             errors.append(f"{path}: {len(found)} faces in this master photo; the largest taken")
         template.append(main_face(found))
@@ -184,6 +210,9 @@ def compare(masters, candidates, faces, calibration):
     if len(template) > 1:
         agreement = min(float(np.dot(a, b)) for i, a in enumerate(template) for b in template[i + 1:])
     mean = np.mean(template, axis=0)
+    if np.linalg.norm(mean) < 1e-6:
+        return {"masters": masters, "results": [],
+                "errors": errors + ["the master photos' faces cancel out: nothing compared"]}
     mean = mean / np.linalg.norm(mean)
     results = []
     for path in candidates:
@@ -195,11 +224,17 @@ def compare(masters, candidates, faces, calibration):
         if not found:
             errors.append(f"{path}: no face found")
             continue
+        count, found = len(found), measured(found)
+        if not found:
+            errors.append(f"{path}: no face found that could be measured")
+            continue
         similarity = max(float(np.dot(mean, f[0])) for f in found)
-        percent = 100.0 * probability(similarity, calibration)
-        results.append({"photo": path, "faces": len(found), "similarity": round(similarity, 4),
-                        "probability": round(percent, 1), "label": label(percent)})
-    results.sort(key=lambda r: r["probability"], reverse=True)
+        # the words are those of the percentage shown
+        percent = round(100.0 * probability(similarity, calibration), 1)
+        results.append({"photo": path, "faces": count, "similarity": round(similarity, 4),
+                        "probability": percent, "label": label(percent)})
+    # held at 99% and 1%, many are ranked by their similarity
+    results.sort(key=lambda r: (r["probability"], r["similarity"]), reverse=True)
     report = {"masters": masters, "model": "AuraFace-v1", "detector": "YuNet 2023mar",
               "calibration": calibration.get("source", ""), "results": results, "errors": errors}
     if agreement is not None:

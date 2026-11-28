@@ -13,8 +13,11 @@ it makes itself, in a temporary folder.
 import contextlib
 import io
 import json
+import math
 import os
 import struct
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -80,6 +83,11 @@ class TestProbability(unittest.TestCase):
         self.assertEqual(facematch.probability(1.0, CALIBRATION), 0.99)
         self.assertEqual(facematch.probability(-1.0, CALIBRATION), 0.01)
 
+    def test_steep_curve_does_not_overflow(self):
+        steep = {"slope": 1000.0, "intercept": 0.0}
+        self.assertEqual(facematch.probability(-1.0, steep), 0.01)
+        self.assertEqual(facematch.probability(1.0, steep), 0.99)
+
 
 class TestModelsFolder(unittest.TestCase):
     """Where the models are looked for."""
@@ -89,8 +97,15 @@ class TestModelsFolder(unittest.TestCase):
             self.assertEqual(facematch.models_folder("/given"), "/given")
 
     def test_inside_the_appimage(self):
-        with mock.patch.dict(os.environ, {"APPDIR": "/app"}):
-            self.assertEqual(facematch.models_folder(None), "/app/usr/share/facematch/models")
+        with tempfile.TemporaryDirectory() as app:
+            os.makedirs(os.path.join(app, "usr/share/facematch/models"))
+            with mock.patch.dict(os.environ, {"APPDIR": app}):
+                self.assertEqual(facematch.models_folder(None), os.path.join(app, "usr/share/facematch/models"))
+
+    def test_another_appimage_ignored(self):
+        with tempfile.TemporaryDirectory() as app, mock.patch.dict(os.environ, {"APPDIR": app}):
+            folder = facematch.models_folder(None)
+        self.assertEqual(folder, os.path.join(os.path.dirname(os.path.abspath(facematch.__file__)), "models"))
 
     def test_beside_the_program(self):
         with mock.patch.dict(os.environ, clear=True):
@@ -143,6 +158,42 @@ class TestCompare(unittest.TestCase):
         report = facematch.compare(["m"], ["c"], faces, CALIBRATION)
         self.assertEqual(report["errors"], ["m: 2 faces in this master photo; the largest taken"])
         self.assertEqual(report["results"][0]["similarity"], 1.0)
+
+    def test_label_agrees_with_the_percentage_shown(self):
+        # a similarity whose probability is 94.96%, shown as 95.0%
+        similarity = (math.log(0.9496 / 0.0504) + 7.0) / 30.0
+        faces = StandInFaces({"m": [(unit(1, 0), 1.0)], "c": [(unit(similarity, math.sqrt(1 - similarity ** 2)), 1.0)]})
+        result = facematch.compare(["m"], ["c"], faces, CALIBRATION)["results"][0]
+        self.assertEqual(result["probability"], 95.0)
+        self.assertEqual(result["label"], "Almost certain")
+
+    def test_ranked_by_similarity_where_probabilities_are_held(self):
+        faces = StandInFaces({"m": [(unit(1, 0), 1.0)], "fair": [(unit(0.5, math.sqrt(0.75)), 1.0)],
+                              "close": [(unit(0.9, math.sqrt(0.19)), 1.0)]})
+        report = facematch.compare(["m"], ["fair", "close"], faces, CALIBRATION)
+        self.assertEqual([r["probability"] for r in report["results"]], [99.0, 99.0])
+        self.assertEqual([r["photo"] for r in report["results"]], ["close", "fair"])
+
+    def test_face_that_cannot_be_measured(self):
+        faces = StandInFaces({"m": [(unit(1, 0), 1.0)], "c": [(np.array([math.nan, math.nan]), 1.0)]})
+        report = facematch.compare(["m"], ["c"], faces, CALIBRATION)
+        self.assertEqual(report["results"], [])
+        self.assertEqual(report["errors"], ["c: no face found that could be measured"])
+        json.loads(json.dumps(report, allow_nan=False))
+
+    def test_masters_that_cancel_out(self):
+        faces = StandInFaces({"a": [(unit(1, 0), 1.0)], "b": [(unit(-1, 0), 1.0)], "c": [(unit(1, 0), 1.0)]})
+        report = facematch.compare(["a", "b"], ["c"], faces, CALIBRATION)
+        self.assertEqual(report["results"], [])
+        self.assertEqual(report["errors"][-1], "the master photos' faces cancel out: nothing compared")
+        json.loads(json.dumps(report, allow_nan=False))
+
+    def test_repeated_photos_compared_once(self):
+        faces = StandInFaces({"a": [(unit(1, 0), 1.0)], "c": [(unit(1, 0), 1.0)]})
+        report = facematch.compare(["a", "a"], ["c", "c"], faces, CALIBRATION)
+        self.assertEqual(report["masters"], ["a"])
+        self.assertNotIn("agreement", report)
+        self.assertEqual([r["photo"] for r in report["results"]], ["c"])
 
     def test_no_master_with_a_face(self):
         report = facematch.compare(["m"], ["c"], StandInFaces({"m": []}), CALIBRATION)
@@ -237,8 +288,42 @@ class TestReadPhoto(unittest.TestCase):
     def test_not_a_picture(self):
         with open(self.path("notes.jpg"), "w") as f:
             f.write("no picture here")
-        with self.assertRaisesRegex(ValueError, "not a picture OpenCV reads"):
+        with self.assertRaisesRegex(ValueError, "not a photo facematch reads"):
             facematch.read_photo(self.path("notes.jpg"))
+
+    def test_no_such_file(self):
+        with self.assertRaisesRegex(ValueError, "no such file"):
+            facematch.read_photo(self.path("gone.jpg"))
+
+    def test_formats_read(self):
+        for name in ("p.jpg", "p.png", "p.webp", "p.bmp"):
+            cv2.imwrite(self.path(name), np.zeros((30, 40, 3), np.uint8))
+            self.assertEqual(facematch.read_photo(self.path(name)).shape, (30, 40, 3), name)
+
+    def test_other_formats_refused(self):
+        cv2.imwrite(self.path("p.tif"), np.zeros((30, 40, 3), np.uint8))
+        with self.assertRaisesRegex(ValueError, "TIFF is not a format facematch reads"):
+            facematch.read_photo(self.path("p.tif"))
+
+    def test_grey_alpha_and_16_bit_made_colour(self):
+        cv2.imwrite(self.path("grey.png"), np.zeros((30, 40), np.uint8))
+        cv2.imwrite(self.path("alpha.png"), np.zeros((30, 40, 4), np.uint8))
+        cv2.imwrite(self.path("deep.png"), np.zeros((30, 40, 3), np.uint16))
+        for name in ("grey.png", "alpha.png", "deep.png"):
+            image = facematch.read_photo(self.path(name))
+            self.assertEqual((image.shape, image.dtype), ((30, 40, 3), np.uint8), name)
+
+
+class TestOffline(unittest.TestCase):
+    """Nothing the engine loads looks for updates on the internet."""
+
+    def test_update_check_turned_off(self):
+        env = {k: v for k, v in os.environ.items() if k != "NO_ALBUMENTATIONS_UPDATE"}
+        said = subprocess.run([sys.executable, "-I", "-c", "import os, sys; sys.path.insert(0, sys.argv[1]); "
+                               "import facematch; print(os.environ.get('NO_ALBUMENTATIONS_UPDATE'))",
+                               os.path.dirname(os.path.abspath(facematch.__file__))],
+                              env=env, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(said.strip(), "1")
 
 
 MODELS = os.environ.get("FACEMATCH_MODELS")
@@ -265,6 +350,35 @@ class TestWithModels(unittest.TestCase):
         cv2.imwrite(blank, np.full((480, 640, 3), 128, np.uint8))
         report = self.run_json("--master", blank, "--candidate", blank)
         self.assertEqual(report["errors"][-1], "no master photo with a face: nothing compared")
+
+    def lfw_photo(self, name):
+        """The LFW photo NAME, unpacked into the test's folder; its path."""
+        with tarfile.open(LFW, "r:gz") as tar:
+            tar.extract(name, self.folder.name, filter="data")
+        return os.path.join(self.folder.name, name)
+
+    @unittest.skipUnless(LFW, "FACEMATCH_LFW names no lfw.tgz")
+    def test_large_photo_looked_at_smaller(self):
+        original = self.lfw_photo("lfw/Tony_Blair/Tony_Blair_0001.jpg")
+        canvas = np.full((1000, 1500, 3), 128, np.uint8)
+        canvas[400:650, 700:950] = cv2.imread(original)
+        large = os.path.join(self.folder.name, "large.png")
+        cv2.imwrite(large, canvas)
+        report = self.run_json("--master", original, "--candidate", large)
+        # landmarks found at 0.43 of the size are a little coarser; a wrong scale would match far worse
+        self.assertGreater(report["results"][0]["similarity"], 0.9)
+
+    @unittest.skipUnless(LFW, "FACEMATCH_LFW names no lfw.tgz")
+    def test_orientation_taken_from_exif(self):
+        from PIL import Image
+        original = self.lfw_photo("lfw/Tony_Blair/Tony_Blair_0001.jpg")
+        sideways = os.path.join(self.folder.name, "sideways.jpg")
+        with Image.open(original) as photo:
+            exif = Image.Exif()
+            exif[0x0112] = 6  # shown turned a quarter clockwise
+            photo.transpose(Image.Transpose.ROTATE_90).save(sideways, exif=exif, quality=95)
+        report = self.run_json("--master", original, "--candidate", sideways)
+        self.assertGreater(report["results"][0]["similarity"], 0.9)
 
     @unittest.skipUnless(LFW, "FACEMATCH_LFW names no lfw.tgz")
     def test_same_person_ranked_above_another(self):
