@@ -7,7 +7,9 @@ Run in the build container by ./build-appimage.sh --test. Every file a test
 reads it makes itself, in a temporary folder.
 """
 
+import contextlib
 import io
+import json
 import os
 import tarfile
 import tempfile
@@ -17,6 +19,7 @@ from unittest import mock
 import numpy as np
 
 import calibrate
+import facematch
 
 
 class TestFiles(unittest.TestCase):
@@ -34,19 +37,19 @@ class TestFiles(unittest.TestCase):
         return path
 
     def test_pinned_file_accepted(self):
-        path = self.write("pairs.txt", "1 1\n")
-        with mock.patch.dict(calibrate.PINNED, {"pairs.txt": calibrate.sha256(path)}):
-            calibrate.check_pinned(path, "pairs.txt")
+        pinned = io.BytesIO(b"1 1\n")
+        with mock.patch.dict(calibrate.PINNED, {"pairs.txt": calibrate.sha256(pinned)}):
+            calibrate.check_pinned(pinned, "pairs.txt")
+        self.assertEqual(pinned.tell(), 0)
 
     def test_other_file_refused(self):
-        path = self.write("pairs.txt", "1 1\n")
         with self.assertRaises(SystemExit) as stop:
-            calibrate.check_pinned(path, "pairs.txt")
+            calibrate.check_pinned(io.BytesIO(b"1 1\n"), "pairs.txt")
         self.assertIn("is not LFW's pairs.txt", str(stop.exception.code))
 
     def test_pairs_in_folds(self):
-        path = self.write("pairs.txt", "2 1\nAnn 1 2\nAnn 1 Bob 3\nCat 2 4\nDan 1 Eve 1\n")
-        self.assertEqual(calibrate.read_pairs(path), [
+        text = io.StringIO("2 1\nAnn 1 2\nAnn 1 Bob 3\nCat 2 4\nDan 1 Eve 1\n")
+        self.assertEqual(calibrate.read_pairs(text), [
             [(("Ann", 1), ("Ann", 2), 1), (("Ann", 1), ("Bob", 3), 0)],
             [(("Cat", 2), ("Cat", 4), 1), (("Dan", 1), ("Eve", 1), 0)]])
 
@@ -65,13 +68,14 @@ class TestFiles(unittest.TestCase):
 
     def test_archive_unpacked(self):
         out = os.path.join(self.folder.name, "out")
-        photos = calibrate.unpack_photos(self.archive("lfw/Ann/Ann_0001.jpg"), out)
+        with open(self.archive("lfw/Ann/Ann_0001.jpg"), "rb") as archive:
+            photos = calibrate.unpack_photos(archive, out)
         self.assertEqual(photos, f"{out}/lfw")
         self.assertTrue(os.path.isfile(f"{out}/lfw/Ann/Ann_0001.jpg"))
 
     def test_archive_reaching_outside_refused(self):
-        with self.assertRaises(tarfile.FilterError):
-            calibrate.unpack_photos(self.archive("../outside.jpg"), os.path.join(self.folder.name, "out"))
+        with open(self.archive("../outside.jpg"), "rb") as archive, self.assertRaises(tarfile.FilterError):
+            calibrate.unpack_photos(archive, os.path.join(self.folder.name, "out"))
         self.assertFalse(os.path.exists(os.path.join(self.folder.name, "outside.jpg")))
 
 
@@ -86,6 +90,10 @@ class TestFit(unittest.TestCase):
         self.assertAlmostEqual(slope, 6, delta=0.3)
         self.assertAlmostEqual(intercept, -1, delta=0.1)
 
+    def test_separated_pairs_refused(self):
+        with self.assertRaisesRegex(ValueError, "separate"):
+            calibrate.fit_logistic(np.array([0.1, 0.2, 0.3, 0.4]), np.array([0.0, 0.0, 1.0, 1.0]))
+
     def test_scores_of_a_sure_curve(self):
         loss, brier, accuracy = calibrate.scores(100.0, 0.0, np.array([-1.0, 1.0]), np.array([0.0, 1.0]))
         self.assertLess(loss, 1e-10)
@@ -97,6 +105,47 @@ class TestFit(unittest.TestCase):
         self.assertAlmostEqual(loss, np.log(2))
         self.assertAlmostEqual(brier, 0.25)
         self.assertEqual(accuracy, 0.5)
+
+
+class StandInFaces:
+    """Faces found without the models: a photo's embedding from the number
+    in its name and the person's offset in ANGLES, none for Nobody's."""
+
+    ANGLES = {"Ann": 0.0, "Bob": 3.0, "Cat": 0.05}
+
+    def __init__(self, folder, confidence):
+        """Take the arguments of facematch.Faces and need none of them."""
+
+    def embeddings(self, path):
+        """One face for PATH: photo n of a person at an angle of n/10 past
+        the person's own."""
+        person, number = os.path.basename(path)[:-4].rsplit("_", 1)
+        if person == "Nobody":
+            return []
+        angle = int(number) / 10 + self.ANGLES[person]
+        return [(np.array([np.cos(angle), np.sin(angle)]), 1.0)]
+
+
+class TestCalibrate(unittest.TestCase):
+    """A whole run of the fit, on stand-in faces."""
+
+    def run_folds(self, lines):
+        """The result calibrate writes for the pairs LINES; its JSON as a dict."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(facematch, "Faces", StandInFaces), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            out = os.path.join(folder, "calibration.json")
+            calibrate.calibrate(folder, calibrate.read_pairs(io.StringIO(lines)), "models", out)
+            with open(out, encoding="utf-8") as f:
+                return json.load(f)
+
+    def test_fold_without_faces_skipped(self):
+        same = [f"Ann {a} {a + d}" for a, d in [(1, 1), (2, 3), (1, 4), (3, 9)]]
+        # Cat looks like Ann, so the folds are not cleanly separated
+        other = ["Ann 1 Cat 1", "Ann 2 Bob 5", "Ann 4 Cat 4", "Ann 9 Bob 3"]
+        nobody = ["Nobody 1 2", "Nobody 3 4", "Nobody 1 Nobody 5", "Nobody 2 Nobody 6"]
+        lines = "3 2\n" + "\n".join(same[:2] + other[:2] + same[2:] + other[2:] + nobody) + "\n"
+        result = self.run_folds(lines)
+        self.assertEqual((result["pairs"], result["skipped"]), (8, 4))
 
 
 if __name__ == "__main__":

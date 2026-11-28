@@ -13,14 +13,16 @@ then the curve fitted on all 6000 is written as calibration.json. The pairs
 are half the same person, so the probabilities are at even odds.
 
 LFW's archive and pairs.txt are checked against the SHA-256 sums in PINNED
-before anything is read, and the archive is unpacked into a temporary folder
-that goes when the run ends.
+before anything is read, each read from the same open file it was checked
+on, and the archive is unpacked into a temporary folder that goes when the
+run ends.
 
 Usage: calibrate.py --lfw lfw.tgz --pairs pairs.txt --models DIR --out calibration.json
 """
 
 import argparse
 import hashlib
+import io
 import json
 import sys
 import tarfile
@@ -38,36 +40,39 @@ PINNED = {"lfw.tgz": "055f7d9c632d7370e6fb4afc7468d40f970c34a80d4c6f50ffec63f5a8
           "pairs.txt": "ea42330c62c92989f9d7c03237ed5d591365e89b3e649747777b70e692dc1592"}
 
 
-def sha256(path):
-    """The SHA-256 of the file at PATH, as hexadecimal digits."""
+def sha256(f):
+    """The SHA-256 of the open binary file F from its start, as hexadecimal
+    digits; F is left at its start."""
     digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
+    f.seek(0)
+    for block in iter(lambda: f.read(1 << 20), b""):
+        digest.update(block)
+    f.seek(0)
     return digest.hexdigest()
 
 
-def check_pinned(path, name):
-    """Stop with a message unless the file at PATH has the SHA-256 that PINNED
-    gives for NAME."""
-    found = sha256(path)
+def check_pinned(f, name):
+    """Stop with a message unless the open binary file F has the SHA-256 that
+    PINNED gives for NAME; F is left at its start, to be read as checked."""
+    found = sha256(f)
     if found != PINNED[name]:
-        sys.exit(f"calibrate.py: {path} is not LFW's {name}: SHA-256 {found}, expected {PINNED[name]}")
+        sys.exit(f"calibrate.py: {getattr(f, 'name', name)} is not LFW's {name}: "
+                 f"SHA-256 {found}, expected {PINNED[name]}")
 
 
 def unpack_photos(archive, folder):
-    """Unpack LFW's ARCHIVE into FOLDER and return the folder of its photos,
-    one folder a person. Only plain files and folders are taken."""
-    with tarfile.open(archive, "r:gz") as tar:
+    """Unpack LFW's open ARCHIVE file into FOLDER and return the folder of its
+    photos, one folder a person. Only plain files and folders are taken."""
+    with tarfile.open(fileobj=archive, mode="r:gz") as tar:
         tar.extractall(folder, filter="data")
     return f"{folder}/lfw"
 
 
-def read_pairs(path):
-    """LFW's pairs.txt as a list of folds, each a list of (photo, photo, same)."""
-    with open(path, encoding="utf-8") as f:
-        folds, size = (int(n) for n in f.readline().split())
-        rows = [line.split() for line in f if line.strip()]
+def read_pairs(f):
+    """LFW's pairs.txt, open as text F, as a list of folds, each a list of
+    (photo, photo, same)."""
+    folds, size = (int(n) for n in f.readline().split())
+    rows = [line.split() for line in f if line.strip()]
     pairs = []
     for row in rows:
         if len(row) == 3:
@@ -84,7 +89,12 @@ def photo_path(lfw, person, number):
 
 def fit_logistic(x, y, steps=200):
     """The slope and intercept of the logistic curve best fitting labels Y
-    (0 or 1) on X, by Newton's method on the log likelihood."""
+    (0 or 1) on X, by Newton's method on the log likelihood; an error when
+    X separates the labels, so that no curve fits best."""
+    # separated, the likelihood has no maximum: the curve only grows steeper
+    if x[y == 0].max(initial=-np.inf) < x[y == 1].min(initial=np.inf) or \
+            x[y == 1].max(initial=-np.inf) < x[y == 0].min(initial=np.inf):
+        raise ValueError("the similarities separate the pairs completely: no curve fits best")
     w = np.zeros(2)
     a = np.column_stack([x, np.ones_like(x)])
     for _ in range(steps):
@@ -117,17 +127,21 @@ def main():
     parser.add_argument("--models", required=True, help="the folder of the engine's models")
     parser.add_argument("--out", required=True, help="where the fitted curve is written, calibration.json")
     args = parser.parse_args()
-    check_pinned(args.lfw, "lfw.tgz")
-    check_pinned(args.pairs, "pairs.txt")
-    with tempfile.TemporaryDirectory(prefix="calibrate-") as folder:
-        return calibrate(unpack_photos(args.lfw, folder), args.pairs, args.models, args.out)
+    with open(args.lfw, "rb") as lfw, open(args.pairs, "rb") as pairs:
+        check_pinned(lfw, "lfw.tgz")
+        check_pinned(pairs, "pairs.txt")
+        folds = read_pairs(io.TextIOWrapper(pairs, encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="calibrate-") as folder:
+            try:
+                return calibrate(unpack_photos(lfw, folder), folds, args.models, args.out)
+            except ValueError as e:
+                sys.exit(f"calibrate.py: {e}")
 
 
-def calibrate(photos, pairs, models, out):
-    """Fit the curve on the LFW PAIRS (pairs.txt) over the folder PHOTOS with
-    the engine's MODELS, report how it held on each fold, and write it to OUT."""
+def calibrate(photos, folds, models, out):
+    """Fit the curve on LFW's FOLDS of pairs over the folder PHOTOS with the
+    engine's MODELS, report how it held on each fold, and write it to OUT."""
     faces = facematch.Faces(models, 0.7)
-    folds = read_pairs(pairs)
     cache = {}
 
     def embedding(photo):
@@ -147,10 +161,12 @@ def calibrate(photos, pairs, models, out):
                 skipped += 1
                 continue
             rows.append((float(np.dot(ea, eb)), same))
-        data.append(np.array(rows))
+        data.append(np.array(rows).reshape(-1, 2))
         print(f"fold {k + 1}: {len(rows)} pairs", file=sys.stderr, flush=True)
     held_out = []
     for k in range(len(data)):
+        if not len(data[k]):
+            continue  # every pair of the fold skipped: nothing to score on
         train = np.concatenate([d for i, d in enumerate(data) if i != k])
         slope, intercept = fit_logistic(train[:, 0], train[:, 1])
         held_out.append(scores(slope, intercept, data[k][:, 0], data[k][:, 1]))
@@ -171,7 +187,7 @@ def calibrate(photos, pairs, models, out):
               "pairs": int(len(allrows)), "skipped": skipped,
               "held_out": {"log_loss": round(float(loss), 4), "brier": round(float(brier), 4),
                            "accuracy": round(float(accuracy), 4), "accuracy_spread": round(float(spread), 4)},
-              "similarity_at_even_chance": round(-intercept / slope, 4),
+              "similarity_at_even_chance": round(-intercept / slope, 4) if slope else None,
               "bands": bands}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
