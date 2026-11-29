@@ -185,10 +185,22 @@ lower.
 
 The calibration of 2026-11-29 takes engine 1.1.0's curve for one face and
 adds the rest. Templates of 2 to 5 masters are 99.5% to 99.7% right at 50%
-on held-out folds. On crowds of 30 faces with one master, counting the faces
-brings the held-out log loss from 0.193 to 0.098 and the Brier score from
-0.056 to 0.024; it does better for every crowd and template size checked
-(the `crowds` entries of `calibration.json`).
+on held-out folds. Each `crowds` entry of `calibration.json` scores the same
+held-out trials three ways: as facematch 1.1.0 did (the curve for one face,
+whatever the masters and faces), with the curve of the template size alone,
+and counting the faces as well. Held-out log loss:
+
+| Masters | Faces | 1.1.0 | Template curve | Counting faces |
+|---|---|---|---|---|
+| 1 | 1 | 0.052 | 0.052 | 0.052 |
+| 1 | 30 | 0.212 | 0.193 | 0.098 |
+| 3 | 1 | 0.040 | 0.029 | 0.029 |
+| 3 | 30 | 0.268 | 0.085 | 0.049 |
+| 5 | 1 | 0.034 | 0.016 | 0.016 |
+| 5 | 30 | 0.305 | 0.054 | 0.024 |
+
+Each step does better for every crowd and template size checked, and so
+does the Brier score.
 
 ## Licence
 

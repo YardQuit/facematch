@@ -215,6 +215,10 @@ class TestTemplatesAndCrowds(unittest.TestCase):
         alone = [c for c in self.result["crowds"] if c["masters"] == 1 and c["faces"] == 1][0]
         self.assertEqual(alone["counting_faces"], alone["as_one_face"])
 
+    def test_crowds_scored_as_1_1_0_gave_them(self):
+        for crowd in self.result["crowds"]:
+            self.assertEqual(set(crowd["as_in_1_1_0"]), {"log_loss", "brier"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -292,7 +292,7 @@ def calibrate(photos, folds, models, out):
             continue
         if masters > 1:
             result["templates"].append({"masters": masters, **fit_folds(folded)})
-        result["crowds"] += crowds(masters, made, folded, people, embedding, rng)
+        result["crowds"] += crowds(masters, made, folded, people, embedding, rng, single)
         print(f"templates of {masters}: {len(made)} trials", file=sys.stderr, flush=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
@@ -300,15 +300,19 @@ def calibrate(photos, folds, models, out):
     return 0
 
 
-def crowds(masters, made, folded, people, embedding, rng):
+def crowds(masters, made, folded, people, embedding, rng, single):
     """How the probability of the likeliest of several faces holds, for
     templates of MASTERS photos: for each fold, the curve and the spreads
     fitted on the other folds of FOLDED, and crowds of each size in
     CROWD_SIZES made from the trials MADE of that fold (fold, template photos,
     template, similarity to the probe, -), half with the person's probe among
-    strangers of the fold. Scored as facematch gives it and as the curve for
-    one face would; a list of dicts ready for JSON."""
-    totals = {(n, way): [] for n in CROWD_SIZES for way in ("as_one_face", "counting_faces")}
+    strangers of the fold. Scored as facematch gives it, as the curve for
+    one face would, and as facematch 1.1.0 did: SINGLE's curve for one face
+    against one face, whatever the masters and faces; a list of dicts ready
+    for JSON."""
+    ways = ("as_in_1_1_0", "as_one_face", "counting_faces")
+    old = {"slope": single["slope"], "intercept": single["intercept"]}
+    totals = {(n, way): [] for n in CROWD_SIZES for way in ways}
     for k in range(10):
         trials_k = [m for m in made if m[0] == k]
         if not trials_k:
@@ -328,8 +332,9 @@ def crowds(masters, made, folded, people, embedding, rng):
                 if not found:
                     continue
                 best = max(found)
-                for way, faces in (("as_one_face", 1), ("counting_faces", len(found))):
-                    p = facematch.probability(best, entry, faces=faces)
+                for way, curve, faces in (("as_in_1_1_0", old, 1), ("as_one_face", entry, 1),
+                                          ("counting_faces", entry, len(found))):
+                    p = facematch.probability(best, curve, faces=faces)
                     p = min(max(p, 1e-12), 1 - 1e-12)
                     totals[(n, way)].append((p, 1.0 if present else 0.0))
     found = []
@@ -337,7 +342,7 @@ def crowds(masters, made, folded, people, embedding, rng):
         entry = {"masters": masters, "faces": n, "trials": len(totals[(n, "counting_faces")])}
         if not entry["trials"]:
             continue
-        for way in ("as_one_face", "counting_faces"):
+        for way in ways:
             p, y = np.array(totals[(n, way)]).T
             entry[way] = {"log_loss": round(float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))), 4),
                           "brier": round(float(np.mean((p - y) ** 2)), 4)}

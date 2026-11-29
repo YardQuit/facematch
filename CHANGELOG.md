@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+`calibrate.py` also scores its held-out crowds and templates as facematch
+1.1.0 did, with the curve for one face whatever the masters and faces.
+`calibration.json` carries those scores; its curves are unchanged. Against
+1.1.0, templates of 2 to 5 masters bring the held-out log loss of a photo
+of one face from 0.034-0.047 to 0.016-0.035, and of a photo of 30 faces
+from 0.25-0.31 to 0.024-0.050.
+
 ## 1.2.0
 
 The probability counts the faces in a candidate photo and the masters in

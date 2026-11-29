@@ -1,7 +1,7 @@
 {
   "slope": 29.94449548344903,
   "intercept": -7.111253818730232,
-  "source": "LFW, 6000 labelled pairs at even odds, 2026-11-28",
+  "source": "LFW, 6000 labelled pairs at even odds, 2026-11-29",
   "pairs": 6000,
   "skipped": 0,
   "held_out": {
@@ -2154,6 +2154,10 @@
       "masters": 1,
       "faces": 1,
       "trials": 3925,
+      "as_in_1_1_0": {
+        "log_loss": 0.0524,
+        "brier": 0.0107
+      },
       "as_one_face": {
         "log_loss": 0.0521,
         "brier": 0.0106
@@ -2167,6 +2171,10 @@
       "masters": 1,
       "faces": 2,
       "trials": 3925,
+      "as_in_1_1_0": {
+        "log_loss": 0.0614,
+        "brier": 0.0131
+      },
       "as_one_face": {
         "log_loss": 0.0602,
         "brier": 0.0127
@@ -2180,6 +2188,10 @@
       "masters": 1,
       "faces": 5,
       "trials": 3925,
+      "as_in_1_1_0": {
+        "log_loss": 0.0817,
+        "brier": 0.0185
+      },
       "as_one_face": {
         "log_loss": 0.0781,
         "brier": 0.0173
@@ -2193,6 +2205,10 @@
       "masters": 1,
       "faces": 10,
       "trials": 3925,
+      "as_in_1_1_0": {
+        "log_loss": 0.1167,
+        "brier": 0.0295
+      },
       "as_one_face": {
         "log_loss": 0.1089,
         "brier": 0.0268
@@ -2206,6 +2222,10 @@
       "masters": 1,
       "faces": 30,
       "trials": 3925,
+      "as_in_1_1_0": {
+        "log_loss": 0.212,
+        "brier": 0.0623
+      },
       "as_one_face": {
         "log_loss": 0.1933,
         "brier": 0.0556
@@ -2219,6 +2239,10 @@
       "masters": 2,
       "faces": 1,
       "trials": 2501,
+      "as_in_1_1_0": {
+        "log_loss": 0.0337,
+        "brier": 0.0059
+      },
       "as_one_face": {
         "log_loss": 0.0249,
         "brier": 0.0034
@@ -2232,6 +2256,10 @@
       "masters": 2,
       "faces": 2,
       "trials": 2501,
+      "as_in_1_1_0": {
+        "log_loss": 0.047,
+        "brier": 0.0093
+      },
       "as_one_face": {
         "log_loss": 0.029,
         "brier": 0.0045
@@ -2245,6 +2273,10 @@
       "masters": 2,
       "faces": 5,
       "trials": 2501,
+      "as_in_1_1_0": {
+        "log_loss": 0.083,
+        "brier": 0.0196
+      },
       "as_one_face": {
         "log_loss": 0.0436,
         "brier": 0.0085
@@ -2258,6 +2290,10 @@
       "masters": 2,
       "faces": 10,
       "trials": 2501,
+      "as_in_1_1_0": {
+        "log_loss": 0.13,
+        "brier": 0.0345
+      },
       "as_one_face": {
         "log_loss": 0.0623,
         "brier": 0.0139
@@ -2271,6 +2307,10 @@
       "masters": 2,
       "faces": 30,
       "trials": 2501,
+      "as_in_1_1_0": {
+        "log_loss": 0.2523,
+        "brier": 0.0765
+      },
       "as_one_face": {
         "log_loss": 0.1235,
         "brier": 0.0328
@@ -2284,6 +2324,10 @@
       "masters": 3,
       "faces": 1,
       "trials": 1817,
+      "as_in_1_1_0": {
+        "log_loss": 0.0399,
+        "brier": 0.0072
+      },
       "as_one_face": {
         "log_loss": 0.0292,
         "brier": 0.0044
@@ -2297,6 +2341,10 @@
       "masters": 3,
       "faces": 2,
       "trials": 1817,
+      "as_in_1_1_0": {
+        "log_loss": 0.0572,
+        "brier": 0.0123
+      },
       "as_one_face": {
         "log_loss": 0.0328,
         "brier": 0.0051
@@ -2310,6 +2358,10 @@
       "masters": 3,
       "faces": 5,
       "trials": 1817,
+      "as_in_1_1_0": {
+        "log_loss": 0.0905,
+        "brier": 0.0226
+      },
       "as_one_face": {
         "log_loss": 0.0397,
         "brier": 0.0066
@@ -2323,6 +2375,10 @@
       "masters": 3,
       "faces": 10,
       "trials": 1817,
+      "as_in_1_1_0": {
+        "log_loss": 0.1377,
+        "brier": 0.0363
+      },
       "as_one_face": {
         "log_loss": 0.053,
         "brier": 0.0101
@@ -2336,6 +2392,10 @@
       "masters": 3,
       "faces": 30,
       "trials": 1817,
+      "as_in_1_1_0": {
+        "log_loss": 0.2683,
+        "brier": 0.0851
+      },
       "as_one_face": {
         "log_loss": 0.0845,
         "brier": 0.0185
@@ -2349,6 +2409,10 @@
       "masters": 4,
       "faces": 1,
       "trials": 1391,
+      "as_in_1_1_0": {
+        "log_loss": 0.0472,
+        "brier": 0.0109
+      },
       "as_one_face": {
         "log_loss": 0.0346,
         "brier": 0.0059
@@ -2362,6 +2426,10 @@
       "masters": 4,
       "faces": 2,
       "trials": 1391,
+      "as_in_1_1_0": {
+        "log_loss": 0.0579,
+        "brier": 0.013
+      },
       "as_one_face": {
         "log_loss": 0.0361,
         "brier": 0.0059
@@ -2375,6 +2443,10 @@
       "masters": 4,
       "faces": 5,
       "trials": 1391,
+      "as_in_1_1_0": {
+        "log_loss": 0.1077,
+        "brier": 0.0281
+      },
       "as_one_face": {
         "log_loss": 0.047,
         "brier": 0.0084
@@ -2388,6 +2460,10 @@
       "masters": 4,
       "faces": 10,
       "trials": 1391,
+      "as_in_1_1_0": {
+        "log_loss": 0.1599,
+        "brier": 0.0449
+      },
       "as_one_face": {
         "log_loss": 0.0605,
         "brier": 0.0118
@@ -2401,6 +2477,10 @@
       "masters": 4,
       "faces": 30,
       "trials": 1391,
+      "as_in_1_1_0": {
+        "log_loss": 0.2764,
+        "brier": 0.0864
+      },
       "as_one_face": {
         "log_loss": 0.0849,
         "brier": 0.0188
@@ -2414,6 +2494,10 @@
       "masters": 5,
       "faces": 1,
       "trials": 1126,
+      "as_in_1_1_0": {
+        "log_loss": 0.0337,
+        "brier": 0.0063
+      },
       "as_one_face": {
         "log_loss": 0.016,
         "brier": 0.0015
@@ -2427,6 +2511,10 @@
       "masters": 5,
       "faces": 2,
       "trials": 1126,
+      "as_in_1_1_0": {
+        "log_loss": 0.0504,
+        "brier": 0.0107
+      },
       "as_one_face": {
         "log_loss": 0.0183,
         "brier": 0.0023
@@ -2440,6 +2528,10 @@
       "masters": 5,
       "faces": 5,
       "trials": 1126,
+      "as_in_1_1_0": {
+        "log_loss": 0.0989,
+        "brier": 0.0252
+      },
       "as_one_face": {
         "log_loss": 0.0246,
         "brier": 0.0041
@@ -2453,6 +2545,10 @@
       "masters": 5,
       "faces": 10,
       "trials": 1126,
+      "as_in_1_1_0": {
+        "log_loss": 0.1373,
+        "brier": 0.0361
+      },
       "as_one_face": {
         "log_loss": 0.0292,
         "brier": 0.0052
@@ -2466,6 +2562,10 @@
       "masters": 5,
       "faces": 30,
       "trials": 1126,
+      "as_in_1_1_0": {
+        "log_loss": 0.3054,
+        "brier": 0.0965
+      },
       "as_one_face": {
         "log_loss": 0.0541,
         "brier": 0.0132
