@@ -41,7 +41,7 @@ from insightface.utils.face_align import norm_crop
 # a few threads: each costs address space, which the sandbox holds the engine to
 cv2.setNumThreads(4)
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 DETECTOR = "face_detection_yunet_2023mar.onnx"
 RECOGNISER = "glintr100.onnx"

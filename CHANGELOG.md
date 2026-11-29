@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
 `calibrate.py` also scores its held-out crowds and templates as facematch
 1.1.0 did, with the curve for one face whatever the masters and faces.
